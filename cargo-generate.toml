@@ -1,0 +1,15 @@
+[template]
+cargo_generate_version = ">=0.21"
+# Copied as they are: they hold `{{ }}` of their own.
+exclude = [".github/workflows/*.yml", "justfile"]
+
+[placeholders.kind]
+type = "string"
+prompt = "Which kind of plugin?"
+choices = ["command", "resolver", "uploader", "search", "extractor", "compressor", "downloader"]
+default = "command"
+
+[placeholders.description]
+type = "string"
+prompt = "What does it do, in one line?"
+default = "An RMLX plugin"

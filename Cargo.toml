@@ -1,0 +1,33 @@
+[package]
+name = "{{crate_name}}"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+# RMLX is private and its crates aren't on crates.io yet: pinned by git until it goes public.
+[dependencies]
+rmlx-plugin-api = { git = "https://github.com/SilentDemonSD/RMLX", rev = "449c4f5" }
+
+[dev-dependencies]
+rmlx-plugin-mock = { git = "https://github.com/SilentDemonSD/RMLX", rev = "449c4f5" }
+tokio = { version = "1.54.1", features = ["rt", "macros"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
