@@ -14,7 +14,7 @@ check:
 dist:
     #!/usr/bin/env sh
     set -eu
-    name=$(sed -n 's/^name = "\(.*\)"/\1/p' plugin.toml)
+    name=$(sed -n 's/^name = "\(.*\)"/\1/p' plugin.toml | head -n 1)
     cargo build --release --target wasm32-wasip2
     rm -rf dist && mkdir dist
     cp "${CARGO_TARGET_DIR:-target}/wasm32-wasip2/release/$name.wasm" dist/
