@@ -1,7 +1,7 @@
 name = "{{crate_name}}"
 version = "0.1.0"
 kind = "{{kind}}"
-api = "0.1"
+api = "0.3"
 description = "{{description}}"
 # What the plugin may reach: net:<host-glob>, run:<tool>, fs:task, fs:plugin-data. The owner approves each.
 permissions = []

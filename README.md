@@ -11,7 +11,7 @@ cargo generate SilentDemonSD/rmlx-plugin-template
 
 ## Files
 
-- `plugin.toml`: name, kind, `api`, the permissions it asks for (`net:<host-glob>`, `run:<tool>`, `fs:task`,
+- `plugin.toml`: name, kind, `api` (`0.3`, the major.minor of `rmlx-plugin-api`), the permissions it asks for (`net:<host-glob>`, `run:<tool>`, `fs:task`,
   `fs:plugin-data`), its commands and settings.
 - `src/lib.rs`: the plugin, one world's `Guest` and its export macro from `rmlx-plugin-api`.
 - `tests/plugin.rs`: builds the plugin, loads it on `rmlx-plugin-mock` with recorded answers, and runs the checks the

@@ -9,7 +9,7 @@ struct Plugin;
 
 /// Button data is `<plugin>:<action>[:<args>]`, at most 64 bytes; the bot routes a press back here by the name.
 fn reply(text: &str) -> Reply {
-    let again = Button { text: "Again".into(), data: "{{crate_name}}:again".into() };
+    let again = Button::data("Again", "{{crate_name}}:again");
     Reply { text: Text::default().bold("{{crate_name}}").push(": ").push(text).into(), buttons: vec![vec![again]], file: None, photo: None }
 }
 
