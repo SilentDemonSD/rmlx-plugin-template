@@ -8,7 +8,7 @@
 
 </div>
 
-[RMLX](https://github.com/SilentDemonSD/RMLX) is a Telegram bot that mirrors and leeches files. This template makes a new plugin for it: code that builds, a test that passes, and workflows that check and release it.
+[RMLX](https://github.com/SilentDemonSD/RMLX) is a Telegram bot that mirrors and leeches files. This template makes a new plugin for it: starter code, a test, and workflows that check and release it.
 
 A plugin is a WebAssembly component. The bot runs it in a sandbox, where it reaches only what you ask for and the bot's owner approves. It works in Telegram and in the web panel with no extra code.
 
@@ -38,11 +38,11 @@ It asks for a name, a kind and a one-line description. The name must be 2 to 32 
 | File | What it is |
 |:--|:--|
 | `plugin.toml` | What the bot reads: name, version, kind, permissions, commands and settings |
-| `src/lib.rs` | Your code. It starts as a small working example of the kind you chose |
+| `src/lib.rs` | Your code. A `command` starts as a small working example. The other kinds start as an outline to fill in |
 | `tests/plugin.rs` | Builds the plugin and runs it on a mock host |
 | `Cargo.toml` | The Rust package |
 | `justfile` | The commands below |
-| `.github/workflows/` | Checks every push, and publishes a release for every `v<version>` tag |
+| `.github/workflows/` | Checks pushes to `main` and pull requests, and publishes a release for every `v<version>` tag |
 
 ## Permissions
 

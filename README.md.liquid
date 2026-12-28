@@ -19,7 +19,7 @@ In the bot, open `/plugins`, choose **Install**, then **From GitHub**, and send 
 | `src/lib.rs` | The plugin's code |
 | `tests/plugin.rs` | Builds the plugin and runs it on a mock host, with no network |
 | `justfile` | The `check`, `dist` and `release` commands |
-| `.github/workflows/` | Checks every push, and publishes a release for every `v<version>` tag |
+| `.github/workflows/` | Checks pushes to `main` and pull requests, and publishes a release for every `v<version>` tag |
 
 ## Build
 
