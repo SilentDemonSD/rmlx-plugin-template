@@ -18,6 +18,7 @@ In the bot, open `/plugins`, choose **Install**, then **From GitHub**, and send 
 | `plugin.toml` | The name, version, kind, permissions, commands and settings the bot reads |
 | `src/lib.rs` | The plugin's code |
 | `tests/plugin.rs` | Builds the plugin and runs it on a mock host, with no network |
+| `AGENTS.md`, `CLAUDE.md` | The plugin API, the rules and an example, for coding agents. `CLAUDE.md` only includes `AGENTS.md` |
 | `justfile` | The `check`, `dist` and `release` commands |
 | `.github/workflows/` | Checks pushes to `main` and pull requests, and publishes a release for every `v<version>` tag |
 
@@ -31,7 +32,7 @@ just release   # tags v<version> and publishes those files with gh
 
 ## Before you publish
 
-- In `plugin.toml`, list what the plugin may reach in `permissions`: `net:<host>`, `run:<tool>`, `fs:task` or
+- In `plugin.toml`, list what the plugin may reach in `permissions`: `net:<host>`, `run:<tool>`{% if kind != "command" and kind != "search" %}, `fs:task`{% endif %} or
   `fs:plugin-data`.
 {%- if kind == "resolver" %}
 - In `plugin.toml`, set `domains` to the link hosts it takes. Links to other hosts never reach it.

@@ -1,0 +1,24 @@
+# RMLX plugin template
+
+> A cargo-generate template for plugins of RMLX, a Telegram bot that mirrors and leeches files. A plugin is a sandboxed WebAssembly component written in Rust. It adds a command, a link resolver, an upload host, a search source, an archive format or a downloader. Coding agents: generate a project with one command, then follow the `AGENTS.md` inside it.
+
+RMLX isn't released yet and its plugin crates (`rmlx-plugin-api`, `rmlx-plugin-mock`) aren't public yet, so only the RMLX team can build a plugin today.
+
+## Start here
+
+- [AGENTS.md](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/AGENTS.md): which kind to choose, the command that generates a project without questions, how to change the template
+- [Guide in every generated project](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/AGENTS.md.liquid): the API, permissions, `plugin.toml`, limits, tests and a complete example for each kind. This is the source with template tags; the generated `AGENTS.md` shows only the chosen kind
+- [README.md](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/README.md): the same for people
+
+## Files
+
+- [Starting code](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/src/lib.rs): the outline of each kind
+- [Starting test](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/tests/plugin.rs): how a plugin runs on the mock host
+- [plugin.toml](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/plugin.toml): the manifest it starts with
+- [Cargo.toml](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/Cargo.toml): the crates it uses
+- [justfile](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugin-template/main/justfile): the check, dist and release commands
+
+## Optional
+
+- [rmlx-plugins](https://raw.githubusercontent.com/SilentDemonSD/rmlx-plugins/main/llms.txt): the official plugins, real code to learn from
+- [RMLX](https://github.com/SilentDemonSD/RMLX): the bot

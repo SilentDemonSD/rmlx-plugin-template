@@ -1,7 +1,7 @@
 [template]
 cargo_generate_version = ">=0.21"
 exclude = [".github/workflows/*.yml", "justfile"]
-ignore = ["assets", "LICENSE-MIT", "LICENSE-APACHE"]
+ignore = ["assets", "llms.txt", "LICENSE-MIT", "LICENSE-APACHE"]
 
 [placeholders.kind]
 type = "string"

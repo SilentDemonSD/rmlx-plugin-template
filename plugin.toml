@@ -1,4 +1,4 @@
-# What the bot reads about the plugin: list what it may reach in `permissions`, such as "net:example.com" or "fs:task".
+# What the bot reads about the plugin: list what it may reach in `permissions`, such as "net:example.com"{% if kind != "command" and kind != "search" %} or "fs:task"{% endif %}.
 name = "{{crate_name}}"
 version = "0.1.0"
 kind = "{{kind}}"

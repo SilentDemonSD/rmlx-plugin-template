@@ -1,0 +1,1341 @@
+# {{crate_name}}: guide for coding agents
+
+This is an RMLX **{{kind}}** plugin, made from [rmlx-plugin-template](https://github.com/SilentDemonSD/rmlx-plugin-template). Everything you need to write it, test it and release it is on this page. People should read `README.md`.
+
+RMLX is a Telegram bot that mirrors and leeches files: it downloads a source into a task folder, processes the files and uploads them. A plugin adds one thing to it. It is a WebAssembly component (`wasm32-wasip2`) written in Rust. The bot runs it in a sandbox. The plugin has no access to Telegram, the bot's token, its database or other plugins. It acts only through the functions below, and only as far as `permissions` in `plugin.toml` allows and the bot's owner approved.
+
+> **Not yet:** RMLX isn't released yet and its plugin crates (`rmlx-plugin-api`, `rmlx-plugin-mock`) aren't public yet, so only the RMLX team can build a plugin today. If cargo can't fetch them, stop and say so: don't write your own.
+
+## Steps
+
+1. Read this page to the end, then `plugin.toml`, `src/lib.rs` and `tests/plugin.rs`. All three are short.
+2. Find out how the site or tool answers: method, URL, headers, body, a good answer, an error answer. If you can't see real answers, use what you were told and write down what you assumed.
+3. Fill in `plugin.toml`: `description`, the narrowest `permissions`{% if kind == "command" %}, `[[commands]]`{% elsif kind == "resolver" %}, `domains`{% endif %} and the settings the owner must give.
+4. Write `src/lib.rs`. The [example](#a-complete-example) is a complete plugin of this kind to start from.
+5. Write `tests/plugin.rs`: a good answer, an error answer, and `check_{{kind}}`.
+6. Run `just check` until it passes.
+7. Say in `README.md` what it does and what the owner must set up.
+
+## Commands
+
+| Command | What it does |
+|:--|:--|
+| `just check` | All that must pass: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo build --release --target wasm32-wasip2`, `cargo test` |
+| `cargo fmt` | Fixes the format (120 columns) |
+| `cargo test` | Builds the plugin for `wasm32-wasip2` and runs it on the mock host. The first run takes minutes. Tests build the plugin one after another, so `Blocking waiting for file lock` is normal |
+| `cargo add serde_json` | JSON. It isn't in the project until you add it |
+| `just dist` | Writes `dist/{{crate_name}}.wasm`, `dist/{{crate_name}}.plugin.toml` and `dist/SHA256SUMS` |
+
+`rust-toolchain.toml` picks the Rust version and the target. On Windows, run `just` in Git Bash.
+
+The lints refuse `unsafe`, `unwrap()`, `expect()`, `panic!`, `println!` and `eprintln!` in the plugin. Tests may use `unwrap()`.
+
+Any pure-Rust crate that builds for `wasm32-wasip2` works. Crates that open sockets, start threads or link C libraries don't: no `reqwest`, `tokio` or `openssl` in `[dependencies]`.
+
+## What the bot calls
+
+{% if kind == "command" -%}
+```rust
+use rmlx_plugin_api::command::{Guest, export_command};
+
+impl Guest for Plugin {
+    fn invoke(invocation: Invocation) -> Result<Reply, Error>;
+    fn press(press: ButtonPress) -> Result<Response, Error>;
+}
+export_command!(Plugin);
+```
+
+- `invoke` runs when a user sends one of your `[[commands]]` or an alias. `invocation.command` is the word they used, without the `/`. `invocation.args` is the rest of the message, and it may be empty: answer with how to use the command.
+- `press` runs when a user presses one of your callback buttons. `press.data` is that button's data. Only the user who sent the command can press. Return `Action::Edit(reply)` to change the message, `Action::Send(reply)` for a new one, `Action::Delete` to remove it, and `toast` for a small notice (`alert: true` makes it a window). Without callback buttons it is never called: return `Ok(Response { toast: None, alert: false, actions: Vec::new() })`.
+- **An `Err` shows the user only "The {{crate_name}} plugin couldn't answer."** The error's `detail` goes to the bot's log. When the user can do something about it (nothing found, a missing setting, a wrong argument), return `Ok(Reply)` with the message.
+
+```rust
+pub struct Invocation { pub command: String, pub args: String, pub user: i64, pub attachment: Option<Attachment> }
+pub struct Attachment { pub file: FileHandle, pub name: String, pub size: u64 }
+pub struct ButtonPress { pub data: String, pub user: i64 }
+pub struct Reply { pub text: String, pub buttons: Vec<Vec<Button>>, pub file: Option<FileHandle>, pub photo: Option<String> }
+pub struct Response { pub toast: Option<String>, pub alert: bool, pub actions: Vec<Action> }
+pub enum Action { Edit(Reply), Send(Reply), Delete }
+```
+
+**Text.** Build it with `rmlx_plugin_api::markup::Text`, which escapes what you add: `Text::default().bold("Title").line().push("plain").link("site", "https://example.com").into()`. `Text::plain("a < b")` starts one with plain text. It has `push`, `line` (a new line), `bold`, `italic`, `underline`, `strike`, `code`, `pre`, `spoiler`, `quote`, `link(text, url)` and `raw(markup)`, which doesn't escape. The bot shows the tags `b i u s code pre a blockquote tg-spoiler`. Any other tag shows as text.
+
+**Buttons.** `buttons` is a list of rows. `Button::url("Open", "https://…")` is a link (`http`, `https` or `tg`). `Button::data("Again", "{{crate_name}}:again:42")` comes back to `press`. Its data must be `{{crate_name}}:<action>[:<args>]`, at most 64 **bytes**, with `<action>` from `a-z0-9_`. For anything longer, keep the state in `kv` and put its key in the button.
+
+**Photo and file.** `photo` is the URL of a picture; Telegram fetches it. `file` is a handle to a file in your data folder (`fs:plugin-data`), at most 50 MiB.
+
+**Attachment.** With `attachment = { whole_up_to = 52428800, head = 5242880 }` under `[[commands]]`, a file in the message the user replied to reaches you as `invocation.attachment`. Up to `whole_up_to` bytes it is whole. A larger one is only its first `head` bytes. `size` is always the full size. Read it with `fs::read`; that needs no permission.
+{%- elsif kind == "resolver" -%}
+```rust
+use rmlx_plugin_api::resolver::{Guest, export_resolver};
+
+impl Guest for Plugin {
+    fn accepts(source: Source) -> Option<u8>;
+    fn resolve(source: Source) -> Result<Resolution, Error>;
+    fn release(handle: String);
+}
+export_resolver!(Plugin);
+```
+
+A resolver turns the link a user sent into what the bot can download. The bot does the download itself.
+
+- `accepts` says whether you take this link. The bot asks only about links whose host is in `domains`. Return `Some(priority)` to take it or `None` to leave it. The highest priority wins; `10` is a good value, and general resolvers use 10 to 20. Look only at the text of the link: don't call `http` here. It must answer within 5 seconds.
+- `resolve` does the work. It may take as long as the task lives.
+- `release` gets the `release` string of your `Resolution` back, if you set one and the download failed. Use it to delete something you created on the site. Otherwise leave it empty and set `release: None`.
+- The bot asks for a plain link in `/mirror` or `/leech`, when the link answers with a web page. A link that already is a file is downloaded as it is. Take `Source::Url` and return `None` for the rest.
+- The link comes as the user sent it: `http` or `https`, with or without `www.`, a query, a fragment or a last `/`.
+- If the site has no API, read the page with `text()` and find the link with `str::find` and `split_once`, or add a small HTML crate. In an HTML attribute, turn `&amp;` into `&`, and put the site in front of a link that starts with `/`. A page that says the file is gone needs its own error.
+- **What the user sees on an error:** when `detail` starts with `ERROR:`, the task fails and shows it (`ERROR: File not found`). On any other error the bot keeps the link and downloads the page itself, which is rarely wanted. So start `detail` with `ERROR:`.
+- **The URL you return is fetched by the bot, not by your plugin.** Its host needs no permission. If the site needs a cookie, `User-Agent` or `Referer` for the file, put it in `headers`.
+
+```rust
+pub enum Source { Url(String), Magnet(String), Torrent(Vec<u8>), Nzb(Vec<u8>) }
+pub struct Resolution { pub resolved: Resolved, pub release: Option<String> }
+pub enum Resolved {
+    Direct(Vec<DirectFile>),
+    Magnet(String),
+    Torrent(Vec<u8>),
+    Nzb(Vec<u8>),
+    Folder(Vec<String>),
+}
+pub struct DirectFile {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub name: Option<String>,
+    pub size: Option<u64>,
+    pub path: Option<String>,
+}
+```
+
+`Direct` holds one or more files. `name` is the file's name, else the bot takes it from the download. `path` is the folder inside the task to put it in, for sites with folders. `Folder` is a list of links that the bot resolves again, one by one.
+{%- elsif kind == "uploader" -%}
+```rust
+use rmlx_plugin_api::uploader::{Guest, export_uploader};
+
+impl Guest for Plugin {
+    fn upload(job: UploadJob) -> Result<Uploaded, Error>;
+}
+export_uploader!(Plugin);
+```
+
+- `upload` runs once per task, with all of the task's files. It may take as long as the task lives.
+- `job.files` are open for reading. `path` uses `/` and is relative to the task folder. A single file is `movie.mkv`. A folder's files are `Name/a.mkv`, `Name/sub/b.mkv`.
+- `job.name` is the task's name. `job.destination` is `None`, unless the bot has settings for this host. Read your own settings with `config::get`.
+- Return at least one `Link`. If the site has folders, make one and return its link. Otherwise return one link per file.
+- **What the user sees on an error:** the error's `detail`. (The comments in the API crate say it goes only to the log. For uploaders, `/uphoster` shows it.) Write it for a person and keep secrets out of it.
+- **You need `fs:task`.** The bot can't hand you the files without it. The mock host doesn't check this.
+- **The bot can't pick a new uploader yet.** `/uphoster` knows a fixed list of hosts: `gofile`, `buzzheavier`, `pixeldrain`, `devuploads`, `vikingfile`. A plugin with another name installs and passes its tests, but nothing sends files to it until the bot adds it. Tell the person who asked.
+
+```rust
+pub struct UploadJob { pub files: Vec<TaskFile>, pub name: String, pub destination: Option<String> }
+pub struct TaskFile { pub file: FileHandle, pub path: String, pub size: u64 }
+pub struct Uploaded { pub links: Vec<Link>, pub path: Option<String> }
+pub struct Link { pub name: String, pub url: String, pub kind: LinkKind, pub size: Option<u64> }
+pub enum LinkKind { Cloud, Mega, Index, View, Telegram }
+```
+
+Use `LinkKind::Cloud` for a file host. `Uploaded::path` is the path on the host, or `None`.
+
+**Send a file.** `Request::new(Method::Put, url).file(file.file)` streams it from disk with the right `Content-Length`. It isn't read into memory. It sends from the handle's position, so to send it again, or after `fs::read`, open it again: `fs::open(Folder::Task, &file.path, Mode::Read)?`.
+
+**Multipart form.** Copy this. It writes the form to a file in the task folder and streams that, because a big file doesn't fit in memory. It needs `rmlx_plugin_api::fs::{self, FileHandle, Folder, Mode}`, `rmlx_plugin_api::http::{Request, Response}` `std::time::{SystemTime, UNIX_EPOCH}`, and `check_cancelled` from the starting `src/lib.rs`. The mock doesn't record the body, so test `form` in a `#[cfg(test)] mod tests` in `src/lib.rs`.
+
+```rust
+fn form(fields: &[(&str, &str)], file_field: &str, file_name: &str, boundary: &str) -> String {
+    let mut head = String::new();
+    for (name, value) in fields {
+        head += &format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n");
+    }
+    let name = file_name.replace('"', "%22").replace('\r', "%0D").replace('\n', "%0A");
+    head += &format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; filename=\"{name}\"\r\n");
+    head + "Content-Type: application/octet-stream\r\n\r\n"
+}
+
+fn write_part(part: FileHandle, head: &str, file: &TaskFile, tail: &str) -> Result<(), Error> {
+    fs::write(part, head.as_bytes())?;
+    let from = fs::open(Folder::Task, &file.path, Mode::Read)?;
+    loop {
+        check_cancelled()?;
+        let piece = fs::read(from, 1 << 20)?;
+        if piece.is_empty() {
+            break;
+        }
+        fs::write(part, &piece)?;
+    }
+    fs::close(from);
+    fs::write(part, tail.as_bytes())
+}
+
+fn send_form(url: &str, fields: &[(&str, &str)], file_field: &str, file: &TaskFile) -> Result<Response, Error> {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let boundary = format!("rmlx-{nanos:032x}");
+    let temp = format!("{boundary}.part");
+    let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+    let head = form(fields, file_field, name, &boundary);
+    let part = fs::open(Folder::Task, &temp, Mode::Write)?;
+    let written = write_part(part, &head, file, &format!("\r\n--{boundary}--\r\n"));
+    fs::close(part);
+    let sent = written.and_then(|()| {
+        let part = fs::open(Folder::Task, &temp, Mode::Read)?;
+        let kind = format!("multipart/form-data; boundary={boundary}");
+        let sent = Request::post(url).header("Content-Type", &kind).file(part).send();
+        fs::close(part);
+        sent
+    });
+    let _ = fs::remove(Folder::Task, &temp);
+    sent
+}
+```
+{%- elsif kind == "search" -%}
+```rust
+use rmlx_plugin_api::search::{Guest, export_search};
+
+impl Guest for Plugin {
+    fn kinds() -> Vec<SearchKind>;
+    fn search(query: Query) -> Result<Vec<Hit>, Error>;
+}
+export_search!(Plugin);
+```
+
+- `kinds` is asked once, when the bot loads the plugin. `/search` uses `SearchKind::Torrent`.
+- `search` runs when a user picks this plugin in `/search`. `query.text` is what they typed. `query.site` is this plugin's name, or `None` for **All**. Encode the text before you put it in a URL.
+- Return at most `query.limit` hits, best first. The bot cuts the rest. The limit is the bot's `SEARCH_LIMIT` setting. **At its default of 0, the bot shows no hits from a plugin.** Tell the person who asked to set it, for example to 50.
+- `Hit::link` is a magnet, a `.torrent` link or a page.
+
+```rust
+pub enum SearchKind { Torrent, Nzb, Drive }
+pub struct Query { pub text: String, pub kind: SearchKind, pub site: Option<String>, pub limit: u32 }
+pub struct Hit { pub name: String, pub link: String, pub size: Option<u64>, pub seeders: Option<u32> }
+```
+{%- elsif kind == "extractor" -%}
+```rust
+use rmlx_plugin_api::extractor::{Guest, export_extractor};
+
+impl Guest for Plugin {
+    fn handles(file: TaskFile) -> Option<u8>;
+    fn extract(job: ExtractJob) -> Result<Vec<TaskFile>, Error>;
+}
+export_extractor!(Plugin);
+```
+
+- `handles` says whether you take this file. It gets the name and the size only: `file.file` isn't a usable handle. The bot asks only about names it knows as archives (`.zip`, `.rar`, `.7z`, `.tar`, `.gz`, `.bz2`, `.xz`, `.zst` and others). The highest priority goes first: the built-in reader is 2, and 7-Zip is 1.
+- `extract` unpacks `job.archive` into the folder `job.into`, a path relative to the task folder, and returns the files it made. Their `path` is relative to the task folder too, so it starts with `job.into`. The bot opens each one again by `path` and reads its size itself.
+- Stop with an error when the output passes `job.limit` bytes. An archive can hold far more than its size.
+- Refuse names in the archive that are absolute or hold `..`.
+- On an error, the bot tries the next extractor. If all fail, it keeps the archive as it is.
+- **You need `fs:task`.** The bot can't hand you the archive without it. The mock host doesn't check this.
+
+```rust
+pub struct TaskFile { pub file: FileHandle, pub path: String, pub size: u64 }
+pub struct ExtractJob { pub archive: TaskFile, pub into: String, pub password: Option<String>, pub limit: Option<u64> }
+```
+{%- elsif kind == "compressor" -%}
+```rust
+use rmlx_plugin_api::compressor::{Guest, export_compressor};
+
+impl Guest for Plugin {
+    fn formats() -> Vec<ArchiveFormat>;
+    fn compress(job: CompressJob) -> Result<Vec<TaskFile>, Error>;
+}
+export_compressor!(Plugin);
+```
+
+- `formats` is asked once, when the bot loads the plugin.
+- `compress` packs `job.source`, a file or a folder relative to the task folder, into the file `job.output`, and returns the files it made. The bot opens each one again by `path` and reads its size itself.
+- **`job.files` is empty in the bot.** Work from `job.source`. Walk a folder with `fs::list`.
+- With `job.volume_size`, split the archive into parts of at most that many bytes, named `<output>.001`, `.002` and so on, and return them all. Return an error if you can't split or can't use `job.password`. Never make an archive without the password that was asked for.
+- **Today the bot asks only for `ArchiveFormat::Zip`,** and asks its built-in packers first. A plugin is asked when those fail. Tell the person who asked.
+- **You need `fs:task`.** The mock host checks it only when you open a file.
+
+```rust
+pub enum ArchiveFormat { Zip, SevenZ, Tar, TarGz, TarXz, TarZst }
+pub struct TaskFile { pub file: FileHandle, pub path: String, pub size: u64 }
+pub struct CompressJob {
+    pub files: Vec<TaskFile>,
+    pub source: String,
+    pub output: String,
+    pub format: ArchiveFormat,
+    pub password: Option<String>,
+    pub volume_size: Option<u64>,
+}
+```
+{%- elsif kind == "downloader" -%}
+```rust
+use rmlx_plugin_api::downloader::{Guest, export_downloader};
+
+impl Guest for Plugin {
+    fn accepts(source: Source) -> Option<u8>;
+    fn download(source: Source) -> Result<Vec<TaskFile>, Error>;
+}
+export_downloader!(Plugin);
+```
+
+- **Check first that a downloader is what you need.** Today the bot always uses its own downloader for links, magnets, torrents and NZB files, so a plugin downloader isn't chosen for them. To support a website's links, make a `resolver` plugin instead: it returns the real file URL, and the bot downloads it. Tell the person who asked.
+- `accepts` says whether you take this source: `Some(priority)`, or `None`. Look only at the source: don't call `http` here. It must answer within 5 seconds.
+- `download` saves the files in the task folder and returns them. `path` is relative to the task folder. The bot opens each one again by `path` and reads its size itself. It may take as long as the task lives.
+
+```rust
+pub enum Source { Url(String), Magnet(String), Torrent(Vec<u8>), Nzb(Vec<u8>) }
+pub struct TaskFile { pub file: FileHandle, pub path: String, pub size: u64 }
+```
+{%- endif %}
+
+All types are in `rmlx_plugin_api::types`. `FileHandle` is a `u32`: a file the host opened, never a path.
+
+Each call runs in a **new instance**. A `static` or `thread_local` doesn't survive to the next call. Keep state in `kv` or a file.
+
+### Errors
+
+```rust
+pub struct Error { pub kind: ErrorKind, pub key: String, pub args: Vec<(String, String)>, pub detail: String }
+pub enum ErrorKind { Refused, NotFound, Timeout, TooLarge, Cancelled, Failed }
+```
+
+- Make one with `Error::failed("plugin_failed", "what went wrong")`. The second value is anything that implements `Display`. The first is a text key of the bot: always use `"plugin_failed"`.
+- `Error` has no `From` for other errors. Use `.map_err(|e| Error::failed("plugin_failed", e))?`.
+{%- if kind != "command" and kind != "search" %}
+- When the task is cancelled, end with `ErrorKind::Cancelled`. A cancelled `http`, `run` or `task::ask` call already returns that error: pass it on with `?`, or keep its `kind` when you change its `detail`. In a loop that makes no such call, use the `check_cancelled()?` from `src/lib.rs`.
+{%- endif %}
+
+## The functions you can use
+
+`use rmlx_plugin_api::{http, config, kv, fs, run, log{% if kind == "command" %}, ai{% elsif kind != "search" %}, task{% endif %}};`
+
+| Function | Permission | Example |
+|:--|:--|:--|
+| `http` | `net:<host>` | `let page = Request::get("https://example.com/").timeout(Duration::from_secs(20)).send()?;` |
+| `config` | None | `if let Some(config::Value::Text(key)) = config::get("api_key") { … }` |
+| `kv` | None | `kv::set("last", "42")?; let last: Option<String> = kv::get("last")?;` |
+| `fs` | {% if kind != "command" and kind != "search" %}`fs:task` or {% endif %}`fs:plugin-data` | `let file = fs::open(Folder::PluginData, "seen.txt", Mode::Append)?; fs::write(file, b"x\n")?; fs::close(file);` |
+| `run` | `run:<tool>` | `let out = run::spawn("ffprobe", &[Arg::Text("-version".into())], &ProgressSpec::None, Some(10_000))?;` |
+| `log` | None | `log::log(log::Level::Info, "found 3 files");` |
+{%- if kind == "command" %}
+| `ai` | `ai` | `let answer = ai::complete("Say hello", None)?;` |
+{%- elsif kind != "search" %}
+| `task` | None | `task::progress(done, Some(total)); if task::cancelled() { … }` |
+{%- endif %}
+
+**http** (`rmlx_plugin_api::http::{Method, Request, Response}`)
+
+- Build: `Request::get(url)`, `Request::post(url)`, `Request::new(Method::Put, url)` (also `Head`, `Patch`, `Delete`), then `.header(name, value)`, `.body(bytes_or_string)`, `.file(handle)`, `.timeout(Duration)`, `.no_follow()`, `.save_to(handle)`, `.discard()`, then `.send()?`.
+- `Response` has `status: u16`, `url: String` (after redirects), `headers: Vec<(String, String)>` with lowercase names, `body: Vec<u8>`, `received: u64`, `elapsed_ms: u64` and `text() -> String`.
+- **A 404 or 500 is an `Ok` response.** Check `status`. `Err` means no answer: a refused host, a timeout, no connection.
+- `.body()` doesn't set a `Content-Type`, and there is no default `User-Agent`. Set them if the site needs them.
+- Redirects are followed, up to 10, and every host on the way must be in `permissions`. `.no_follow()` returns the redirect itself: read its `location` header.
+- A body over 16 MiB is an error. Use `.save_to(handle)` with a file open for writing.
+- There is no URL encoder, HTML parser or JSON parser. Add a small crate, or a function like `encode` in the example.
+- Private addresses (`127.0.0.1`, `192.168.…`) are always refused.
+
+**config**: `config::Value` is `Integer(i64)`, `Float(f64)`, `Text(String)`, `Boolean(bool)` or `List(Vec<String>)`. It gives the owner's value, else the `default` from `[config_schema.<key>]`, else `None`. It has no `==`: use `match` or `if let`.
+
+**kv**: text by key, 1 MiB for the whole plugin, kept over restarts. `kv::get`, `kv::set`, `kv::delete`, and `kv::get_json::<T>(key)?`, `kv::set_json(key, &value)?` for `serde` types.
+
+**fs** (`rmlx_plugin_api::fs::{self, Folder, Mode}`): `fs::open(folder, path, Mode::{Read, Write, Append})`, `fs::read(handle, max)` (at most 1 MiB a call, empty at the end), `fs::write(handle, &bytes)`, `fs::close(handle)`, `fs::list(folder, path)` (`Entry { name, size, dir }`; `""` is the folder itself), `fs::remove(folder, path)`. Paths are relative, with `/`, without `.` or `..`. `Folder::PluginData` is `plugins/{{crate_name}}/data/` in the bot's data folder; the owner can put files there.{% if kind != "command" and kind != "search" %} `Folder::Task` is this task's folder.{% endif %} Opening a file for writing makes its parent folders in the bot, **but not in the mock**: make them in the test.
+
+**run** (`rmlx_plugin_api::run::{self, Arg}`, `types::ProgressSpec`): runs one installed program. There is no shell. Add the tool to `requires` too. An `Arg::Text` may not name a path outside your folders; pass files as `Arg::File(handle)` or by relative path. The program starts in {% if kind != "command" and kind != "search" %}the task folder with `fs:task`, else in {% endif %}your data folder. The result has `code: i32`, `stdout` and `stderr` as `Vec<u8>`. A program that fails is `Ok` with a `code` other than 0. `ProgressSpec` is `None`, `Percent`, `Pattern(regex)` or `Bytes(total)`; the last argument is a timeout in milliseconds.
+
+**log**: `Level::{Debug, Info, Warn, Error}`, at most 4096 bytes a line and 20 lines in 10 seconds.
+{%- if kind == "command" %}
+
+**ai**: one question, one answer, within 60 seconds. The second argument may be a JSON Schema as text; then the answer is JSON that fits it. It is charged to the user who ran the command, and it fails when the bot has no AI set up. The answer is untrusted text: add it with `Text::push`, never `raw`.
+{%- elsif kind != "search" %}
+
+**task**: `task::progress(done, total)` shows the task's progress in bytes; `done` never goes down. `task::cancelled()` says whether to stop. `task::ask(text, &["A".into(), "B".into()])?` lets the user pick one option and returns its index.
+{%- endif %}
+
+## plugin.toml
+
+An unknown key is an error. So is a wrong value.
+
+| Key | Value |
+|:--|:--|
+| `name` | `{{crate_name}}`: 2 to 32 of `a-z`, `0-9`, `_`, starting with a letter. The same as `name` in `Cargo.toml` |
+| `version` | `major.minor.patch`. The same as in `Cargo.toml` |
+| `kind` | `"{{kind}}"` |
+| `api` | `"0.3"`. Don't change it |
+| `description` | One line |
+| `author` | Optional |
+| `min_bot` | Optional: the oldest bot version it works with, such as `"1.0.0"` |
+| `platforms` | Optional: `["*"]` by default, or a list such as `["linux-x86_64", "linux-arm64"]` |
+| `requires` | Optional: programs that must be installed, such as `["ffprobe"]`. Each also needs `run:<tool>` |
+| `permissions` | A list of the permissions below |
+{%- if kind == "resolver" %}
+| `domains` | The hosts of the links you take: `["example.com", "*.example.com"]`. No scheme and no path. Empty means every link |
+{%- endif %}
+
+| Permission | Allows |
+|:--|:--|
+| `net:example.com` | Requests to that host only. Lowercase. Not its subdomains |
+| `net:*.example.com` | Requests to its subdomains. Not to `example.com` itself: list both if you need both |
+| `net:*` | Requests to any public site. Only when the user gives the address |
+| `run:<tool>` | Running that program |
+{%- if kind != "command" and kind != "search" %}
+| `fs:task` | The files of the task |
+{%- endif %}
+| `fs:plugin-data` | The plugin's own folder |
+{%- if kind == "command" %}
+| `ai` | The bot's AI |
+
+Each `[[commands]]` table (at least one):
+
+| Key | Value |
+|:--|:--|
+| `name` | The command, without `/`: 1 to 32 of `a-z`, `0-9`, `_`. It must not be one the bot already has |
+| `aliases` | Optional: more words for it, with the same rule |
+| `access` | `"authorized"` (default), `"sudo"` or `"owner"` |
+| `description` | What it does, in one line |
+| `usage` | Such as `"/{{crate_name}} <text>"`. A second word means it needs input: without any, `pending` isn't sent. The bot doesn't show it and still calls `invoke`, so answer empty `args` with it yourself |
+| `pending` | Optional: shown while it works, then replaced by the reply, such as `"Searching..."` |
+| `attachment` | Optional: `{ whole_up_to = 52428800, head = 5242880 }`, in bytes, with `1 <= head <= whole_up_to` |
+{%- endif %}
+
+Each `[config_schema.<key>]` table is one setting the owner can change in `/plugins`:
+
+| Key | Value |
+|:--|:--|
+| `type` | `"string"` (default), `"integer"`, `"float"`, `"boolean"` or `"list"` |
+| `default` | Optional, of that type |
+| `min`, `max` | Optional, for numbers |
+| `choices` | Optional: the only values allowed |
+| `description` | What the owner reads |
+| `secret` | `true` for a key, token, password or cookie. The bot never shows it again |
+
+### Secrets
+
+Declare it, read it, and handle the case where it isn't set:
+
+```toml
+[config_schema.api_key]
+type = "string"
+secret = true
+description = "Your API key, from example.com/account"
+```
+
+```rust
+let Some(config::Value::Text(key)) = config::get("api_key") else {
+    return Err(Error::failed("plugin_failed", "{% if kind == "resolver" %}ERROR: {% endif %}set api_key in the plugin's settings"));
+};
+```
+
+Send it in a header when the site allows it. The `detail` of a failed `http` call can hold the URL, so when the secret is in the URL, replace it before you return the error.
+
+## Limits
+
+| Limit | Value |
+|:--|:--|
+| CPU time in one call, without waiting on the host | 10 seconds |
+{%- if kind == "command" or kind == "search" %}
+| Time for one call | 120 seconds |
+{%- else %}
+| Time for one call | As long as the task lives{% if kind == "resolver" or kind == "downloader" %}. `accepts`: 5 seconds{% elsif kind == "extractor" %}. `handles`: 5 seconds{% elsif kind == "compressor" %}. `formats`: 5 seconds{% endif %} |
+{%- endif %}
+| Memory | 256 MiB |
+| Response body in memory | 16 MiB |
+| One `fs::read` | 1 MiB |
+| `kv` | 1 MiB |
+| Calls of one plugin at once | 4 |
+| Released plugin | 16 MiB as a zip, 48 MiB unpacked |
+
+`std::time` and `std::thread::sleep` work, and so do random numbers (the `getrandom` crate). `std::net`, `std::thread::spawn`, `std::process`, environment variables, `std::fs` and standard input don't: there is nothing behind them. Use `http`, `run`, `config` and `fs` from above.
+
+## Tests
+
+`tests/plugin.rs` builds the plugin and runs it on a mock host with the bot's permission rules. No request leaves the machine. `load()` is already there. Set up `mock.fakes`, call the plugin, then look at the result and at what `mock.fakes` recorded.
+
+| Set before the call | Example |
+|:--|:--|
+| A GET answer with status 200 | `mock.fakes.answer("https://example.com/a?b=1", r#"{"ok":true}"#);` |
+| Any other answer | `mock.fakes.answers.push(Answer { method: Method::Post, url: "https://…".into(), status: 404, headers: vec![("location".into(), "/x".into())], body: b"gone".to_vec() });` |
+| A setting | `mock.fakes.settings.insert("api_key".into(), Value::Text("KEY".into()));` |
+| A stored value | `mock.fakes.kv.insert("last".into(), "42".into());` |
+| A program's output | `mock.fakes.tool("ffprobe", "{}");` or `mock.fakes.tools.insert("ffprobe".into(), ToolRun { code: 1, stdout: Vec::new(), stderr: b"bad".to_vec() });` |
+{%- if kind == "command" %}
+| An AI answer to exactly this prompt | `mock.fakes.complete("Say hello", "Hello");` |
+{%- elsif kind != "search" %}
+| A task file | `std::fs::write(mock.fakes.task_folder.join("a.txt"), "hello").unwrap();` |
+| The user's choice in `task::ask` | `mock.fakes.choices.push_back(0);` |
+{%- endif %}
+| A file in the data folder | `std::fs::write(mock.fakes.data_folder.join("cookies.txt"), "…").unwrap();` |
+
+Imports: `rmlx_plugin_mock::{Answer, Mock, ToolRun, build}`, `rmlx_plugin_mock::http::Method`, `rmlx_plugin_mock::manifest::Value`, `rmlx_plugin_mock::types::…`.
+
+- An answer is found by method and the **exact URL**, with the query in the same order. The first match wins, so the same URL always gives the same answer. For another one, call `mock.fakes.answers.clear()` first. The mock doesn't check the headers or body you send.
+- Recorded after the call: `requests`, `runs`, `logs`, `kv`{% if kind == "command" %}, `prompts`{% elsif kind != "search" %}, `progress`{% endif %}. A request is recorded in capitals, as `METHOD::GET HTTPS://EXAMPLE.COM/A?B=1`.
+- A call gives a result in a result: the outer one is a crash, the inner one is your `Result`. A good call is `.await.unwrap().unwrap()`, and an expected error is `.await.unwrap().unwrap_err()`.
+{%- if kind == "command" %}
+- Calls: `mock.invoke(&invocation, None)`, or `Some(&path)` for an attachment, and `mock.press(&ButtonPress { data, user })`.
+- `mock.check_command(&invocation)` runs the command, checks every button's data and presses every callback button. Record answers for those presses too.
+{%- elsif kind == "resolver" %}
+- Calls: `mock.accepts(&source)`, which has one result only, `mock.resolve(&source)` and `mock.release("handle")`.
+- `mock.check_resolver(&source)` checks that `accepts` takes it, that `resolve` works and progress never goes down. Then it runs `resolve` again as a cancelled task, which must end in `ErrorKind::Cancelled`.
+- The mock calls `accepts` whatever `domains` says.
+{%- elsif kind == "uploader" %}
+- Calls: `mock.upload(&["a.txt", "Name/b.txt"], "Name", None)`: paths in `task_folder`, the name, the destination.
+- `mock.check_uploader(&["a.txt"], None)` checks that `upload` works and progress never goes down. Then it runs it again as a cancelled task, which must end in `ErrorKind::Cancelled`.
+{%- elsif kind == "search" %}
+- Calls: `mock.kinds()`, which has one result only, and `mock.search(&query)`.
+- `mock.check_search(&query)` checks that `kinds` has the query's kind, that `search` works and returns at most `limit` hits.
+{%- elsif kind == "extractor" %}
+- Calls: `mock.handles("a.gz")`, which has one result only, and `mock.extract("a.gz", "out", None)`: the archive, the folder, the password.
+- `mock.check_extractor("a.gz", None)` checks that `handles` takes it, that `extract` works (into the folder `extracted`: make it first) and progress never goes down. Then it runs it again as a cancelled task, which must end in `ErrorKind::Cancelled`.
+{%- elsif kind == "compressor" %}
+- Calls: `mock.formats()`, which has one result only, and `mock.compress(&[], "source", "output.zip", ArchiveFormat::Zip, None)`.
+- `mock.check_compressor(&[], "source", ArchiveFormat::Zip)` checks that `formats` has it, that `compress` works (the output is `packed`) and progress never goes down. Then it runs it again as a cancelled task, which must end in `ErrorKind::Cancelled`.
+- Give no files, as the bot does. A program run by the mock makes no files: write its output file in the test.
+{%- elsif kind == "downloader" %}
+- Calls: `mock.accepts(&source)`, which has one result only, and `mock.download(&source)`.
+- `mock.check_downloader(&source)` checks that `accepts` takes it, that `download` works and progress never goes down. Then it runs it again as a cancelled task, which must end in `ErrorKind::Cancelled`.
+{%- endif %}
+
+## Common mistakes
+
+| Message | Cause |
+|:--|:--|
+| `https://… is not a declared host` (in the bot: `… is not a host the plugin declared`) | The host isn't in `permissions`. A redirect to another host counts too |
+| `no answer recorded for https://…` | The test has no answer for this method and exact URL |
+| `… is not in the manifest` (in the bot: `… is not granted`) | A `run:`, `fs:` or `ai` permission is missing |
+| `"…" leaves the folder` | A path that is absolute or holds `..` |
+| `No such file or directory`, `The system cannot find the path` | A file in a folder the test didn't make |
+| `file handle … is not open` | Used after `fs::close`, or a handle from an earlier call |
+| `unknown permission`, `is not a lowercase host` | `net:https://…`, `net:Example.com`, `net:example.com/path`, `http:…` |
+{%- if kind == "command" %}
+| `buttons_carry_its_name: …` | Button data that isn't `{{crate_name}}:<action>[:<args>]` in 64 bytes |
+| `a command plugin needs at least one` | No `[[commands]]` |
+{%- elsif kind == "search" %}
+| `at_most_the_hits_asked: …` | More hits than `query.limit` |
+{%- else %}
+| `stops_on_cancel: a cancelled task ended in …, not cancelled` | A cancelled error was replaced by another one. Keep its `kind` |
+| `stops_on_cancel: a cancelled task ended in success` | A loop without `check_cancelled()?` |
+| `progress_never_goes_backwards: …` | `task::progress` with a smaller number than before |
+{%- endif %}
+{%- if kind == "resolver" or kind == "downloader" %}
+| `accepts_its_source: it refuses the source its check runs on` | `accepts` returned `None` for the test's link |
+{%- endif %}
+| `unresolved import`, `cannot find … in crate serde_json` | Run `cargo add serde_json` |
+| `use of a disallowed method`, `used unwrap() on a Result value` | `unwrap()` in the plugin. Use `?`, `unwrap_or_default()` or `let … else` |
+
+## Never
+
+- Never ask for more than the plugin uses. No `net:*` when the hosts are known, no `fs:` or `run:` "for later". The owner reads this list before approving.
+- Never hard-code a key, token, cookie or password, and never put one in a log line, an error, a reply, a test or `README.md`. Use a setting with `secret = true`.
+- Never contact a real site from a test. Record the answers.
+- Never weaken a check to make it pass: don't remove lints, `check_{{kind}}` or tests.
+- Never edit the `rmlx-plugin-api` and `rmlx-plugin-mock` lines in `Cargo.toml`.
+- Never trust what a site sends: names, sizes and links can be wrong or hostile.
+- Never publish, tag or push unless you were asked to.
+
+## A complete example
+
+{% if kind == "command" -%}
+`/{{crate_name}} <city>` asks a weather site and offers a button to ask again. Run `cargo add serde_json` first. These three files pass `just check` as they are.
+{%- elsif kind == "resolver" -%}
+Takes `https://example.com/file/<id>`, asks the site's API and returns the direct link. Run `cargo add serde_json` first. These three files pass `just check` as they are.
+{%- elsif kind == "uploader" -%}
+Sends each file with `PUT` and returns the links. Run `cargo add serde_json` first. These three files pass `just check` as they are.
+{%- elsif kind == "search" -%}
+Asks a site's JSON API for torrents. Run `cargo add serde_json` first. These three files pass `just check` as they are.
+{%- elsif kind == "extractor" -%}
+Unpacks `.gz` files piece by piece. Run `cargo add flate2` first, and `cargo add --dev flate2` for the test. These three files pass `just check` as they are.
+{%- elsif kind == "compressor" -%}
+Packs with the `7z` program. These three files pass `just check` as they are.
+{%- elsif kind == "downloader" -%}
+Saves one file from `example.com`. These three files pass `just check` as they are.
+{%- endif %}
+
+`plugin.toml`
+
+```toml
+name = "{{crate_name}}"
+version = "0.1.0"
+kind = "{{kind}}"
+api = "0.3"
+{% if kind == "command" -%}
+description = "The weather in a city"
+permissions = ["net:api.example.com"]
+
+[[commands]]
+name = "{{crate_name}}"
+description = "The weather in a city"
+usage = "/{{crate_name}} <city>"
+pending = "Looking it up..."
+
+[config_schema.api_key]
+type = "string"
+secret = true
+description = "Your API key, from example.com/account"
+{%- elsif kind == "resolver" -%}
+description = "Direct links from example.com"
+permissions = ["net:api.example.com"]
+domains = ["example.com", "www.example.com"]
+
+[config_schema.api_key]
+type = "string"
+secret = true
+description = "Your API key, from example.com/account. Needed for private files only"
+{%- elsif kind == "uploader" -%}
+description = "Uploads to example.com"
+permissions = ["fs:task", "net:upload.example.com"]
+
+[config_schema.api_key]
+type = "string"
+secret = true
+description = "Your API key, from example.com/account"
+{%- elsif kind == "search" -%}
+description = "Searches example.com for torrents"
+permissions = ["net:api.example.com"]
+{%- elsif kind == "extractor" -%}
+description = "Unpacks .gz files"
+permissions = ["fs:task"]
+{%- elsif kind == "compressor" -%}
+description = "Packs with 7z"
+requires = ["7z"]
+permissions = ["fs:task", "run:7z"]
+{%- elsif kind == "downloader" -%}
+description = "Downloads files from example.com"
+permissions = ["fs:task", "net:example.com"]
+{%- endif %}
+```
+
+`src/lib.rs`
+
+```rust
+{% if kind == "command" -%}
+//! Shows the weather in a city. `invoke`: answers the command; `press`: answers the button; `weather`: asks the site
+//! and builds the reply; `message`: a reply without buttons; `encode`: escapes text for a URL.
+
+use std::time::Duration;
+
+use rmlx_plugin_api::command::{Guest, export_command};
+use rmlx_plugin_api::config::{self, Value};
+use rmlx_plugin_api::http::Request;
+use rmlx_plugin_api::markup::Text;
+use rmlx_plugin_api::types::{Action, Button, ButtonPress, Error, Invocation, Reply, Response};
+
+const AGAIN: &str = "{{crate_name}}:again:";
+const MAX_DATA: usize = 64;
+
+struct Plugin;
+
+fn message(text: &str) -> Reply {
+    Reply { text: Text::plain(text).into(), buttons: Vec::new(), file: None, photo: None }
+}
+
+fn encode(text: &str) -> String {
+    let keep = |b: &u8| b.is_ascii_alphanumeric() || b"-._~".contains(b);
+    text.bytes().map(|b| if keep(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn weather(city: &str) -> Result<Reply, Error> {
+    let Some(Value::Text(key)) = config::get("api_key") else {
+        return Ok(message("Ask the bot's owner to set api_key in the plugin's settings."));
+    };
+    let url = format!("https://api.example.com/v1/weather?city={}", encode(city));
+    let answer = Request::get(&url).header("Authorization", &format!("Bearer {key}")).timeout(Duration::from_secs(20));
+    let answer = answer.send()?;
+    match answer.status {
+        200 => {}
+        404 => return Ok(message(&format!("No city called {city}."))),
+        status => return Err(Error::failed("plugin_failed", format!("the site answered {status}"))),
+    }
+    let json: serde_json::Value =
+        serde_json::from_slice(&answer.body).map_err(|e| Error::failed("plugin_failed", e))?;
+    let (Some(name), Some(degrees)) = (json["name"].as_str(), json["temp"].as_f64()) else {
+        return Err(Error::failed("plugin_failed", "the answer has no name or temp"));
+    };
+    let data = format!("{AGAIN}{city}");
+    let again = (data.len() <= MAX_DATA).then(|| vec![Button::data("Again", &data)]);
+    let text = Text::default().bold(name).push(&format!(": {degrees} °C"));
+    Ok(Reply { text: text.into(), buttons: again.into_iter().collect(), file: None, photo: None })
+}
+
+impl Guest for Plugin {
+    fn invoke(invocation: Invocation) -> Result<Reply, Error> {
+        match invocation.args.trim() {
+            "" => Ok(message("Send a city after the command.")),
+            city => weather(city),
+        }
+    }
+
+    fn press(press: ButtonPress) -> Result<Response, Error> {
+        let city = press.data.strip_prefix(AGAIN).unwrap_or_default();
+        Ok(Response { toast: None, alert: false, actions: vec![Action::Edit(weather(city)?)] })
+    }
+}
+
+export_command!(Plugin);
+{%- elsif kind == "resolver" -%}
+//! Resolves example.com links. `file_id`: the ID in a link, or none for another page; `fail`: an error the user sees;
+//! `resolve`: asks the API for the file's name, size and direct link.
+
+use std::time::Duration;
+
+use rmlx_plugin_api::config::{self, Value as Setting};
+use rmlx_plugin_api::http::Request;
+use rmlx_plugin_api::resolver::{Guest, export_resolver};
+use rmlx_plugin_api::types::{DirectFile, Error, Resolution, Resolved, Source};
+use serde_json::Value;
+
+const PRIORITY: u8 = 10;
+
+struct Plugin;
+
+fn file_id(url: &str) -> Option<&str> {
+    let id = url.split_once("/file/")?.1.split(['/', '?', '#']).next()?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())).then_some(id)
+}
+
+fn fail(what: impl std::fmt::Display) -> Error {
+    Error::failed("plugin_failed", format!("ERROR: {what}"))
+}
+
+impl Guest for Plugin {
+    fn accepts(source: Source) -> Option<u8> {
+        matches!(source, Source::Url(url) if file_id(&url).is_some()).then_some(PRIORITY)
+    }
+
+    fn resolve(source: Source) -> Result<Resolution, Error> {
+        let Source::Url(link) = source else { return Err(fail("not a link")) };
+        let id = file_id(&link).ok_or_else(|| fail("not a file link"))?;
+        let mut request = Request::get(&format!("https://api.example.com/files/{id}")).timeout(Duration::from_secs(30));
+        if let Some(Setting::Text(key)) = config::get("api_key") {
+            request = request.header("Authorization", &format!("Bearer {key}"));
+        }
+        let answer = request.send().map_err(|e| Error { detail: format!("ERROR: {}", e.detail), ..e })?;
+        match answer.status {
+            200 => {}
+            404 => return Err(fail("File not found")),
+            status => return Err(fail(format!("the site answered {status}"))),
+        }
+        let file: Value = serde_json::from_slice(&answer.body).map_err(fail)?;
+        let url = file["url"].as_str().ok_or_else(|| fail("the answer has no link"))?;
+        let file = DirectFile {
+            url: url.into(),
+            headers: vec![("Referer".into(), link.clone())],
+            name: file["name"].as_str().map(Into::into),
+            size: file["size"].as_u64(),
+            path: None,
+        };
+        Ok(Resolution { resolved: Resolved::Direct(vec![file]), release: None })
+    }
+
+    fn release(_: String) {}
+}
+
+export_resolver!(Plugin);
+{%- elsif kind == "uploader" -%}
+//! Uploads files to example.com. `upload`: sends every file and returns a link for each; `send`: sends one file;
+//! `encode`: escapes a name for a URL.
+
+use rmlx_plugin_api::config::{self, Value as Setting};
+use rmlx_plugin_api::http::{Method, Request};
+use rmlx_plugin_api::task;
+use rmlx_plugin_api::types::{Error, Link, LinkKind, TaskFile, UploadJob, Uploaded};
+use rmlx_plugin_api::uploader::{Guest, export_uploader};
+use serde_json::Value;
+
+struct Plugin;
+
+fn encode(text: &str) -> String {
+    let keep = |b: &u8| b.is_ascii_alphanumeric() || b"-._~".contains(b);
+    text.bytes().map(|b| if keep(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn send(file: &TaskFile, key: &str) -> Result<Link, Error> {
+    let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+    let answer = Request::new(Method::Put, &format!("https://upload.example.com/{}", encode(name)))
+        .header("Authorization", &format!("Bearer {key}"))
+        .header("Content-Type", "application/octet-stream")
+        .file(file.file)
+        .send()?;
+    if answer.status != 200 && answer.status != 201 {
+        return Err(Error::failed("plugin_failed", format!("{name}: the site answered {}", answer.status)));
+    }
+    let json: Value = serde_json::from_slice(&answer.body).map_err(|e| Error::failed("plugin_failed", e))?;
+    let url = json["url"].as_str().ok_or_else(|| Error::failed("plugin_failed", "the answer has no link"))?;
+    Ok(Link { name: name.into(), url: url.into(), kind: LinkKind::Cloud, size: Some(file.size) })
+}
+
+impl Guest for Plugin {
+    fn upload(job: UploadJob) -> Result<Uploaded, Error> {
+        let Some(Setting::Text(key)) = config::get("api_key") else {
+            return Err(Error::failed("plugin_failed", "set api_key in the plugin's settings"));
+        };
+        let total = job.files.iter().map(|file| file.size).sum();
+        let (mut links, mut done) = (Vec::new(), 0);
+        task::progress(done, Some(total));
+        for file in &job.files {
+            links.push(send(file, &key)?);
+            done += file.size;
+            task::progress(done, Some(total));
+        }
+        Ok(Uploaded { links, path: None })
+    }
+}
+
+export_uploader!(Plugin);
+{%- elsif kind == "search" -%}
+//! Searches example.com for torrents. `search`: asks the API and turns each result into a hit; `encode`: escapes text
+//! for a URL.
+
+use std::time::Duration;
+
+use rmlx_plugin_api::http::Request;
+use rmlx_plugin_api::search::{Guest, export_search};
+use rmlx_plugin_api::types::{Error, Hit, Query, SearchKind};
+use serde_json::Value;
+
+struct Plugin;
+
+fn encode(text: &str) -> String {
+    let keep = |b: &u8| b.is_ascii_alphanumeric() || b"-._~".contains(b);
+    text.bytes().map(|b| if keep(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn hit(item: &Value) -> Option<Hit> {
+    Some(Hit {
+        name: item["name"].as_str()?.into(),
+        link: item["magnet"].as_str()?.into(),
+        size: item["size"].as_u64(),
+        seeders: item["seeders"].as_u64().and_then(|n| u32::try_from(n).ok()),
+    })
+}
+
+impl Guest for Plugin {
+    fn kinds() -> Vec<SearchKind> {
+        vec![SearchKind::Torrent]
+    }
+
+    fn search(query: Query) -> Result<Vec<Hit>, Error> {
+        let url = format!("https://api.example.com/search?q={}", encode(&query.text));
+        let answer = Request::get(&url).timeout(Duration::from_secs(30)).send()?;
+        if answer.status != 200 {
+            return Err(Error::failed("plugin_failed", format!("the site answered {}", answer.status)));
+        }
+        let json: Value = serde_json::from_slice(&answer.body).map_err(|e| Error::failed("plugin_failed", e))?;
+        Ok(json["results"].as_array().into_iter().flatten().filter_map(hit).take(query.limit as usize).collect())
+    }
+}
+
+export_search!(Plugin);
+{%- elsif kind == "extractor" -%}
+//! Unpacks `.gz` files. `extract`: copies the unpacked bytes out piece by piece; `Input`: reads the archive through the
+//! host; `fail`: an error; `check_cancelled`: stops a cancelled task.
+
+use std::io::Read;
+
+use flate2::read::GzDecoder;
+use rmlx_plugin_api::extractor::{Guest, export_extractor};
+use rmlx_plugin_api::fs::{self, FileHandle, Folder, Mode};
+use rmlx_plugin_api::task;
+use rmlx_plugin_api::types::{Error, ErrorKind, ExtractJob, TaskFile};
+
+const PRIORITY: u8 = 10;
+const CHUNK: usize = 256 << 10;
+
+struct Plugin;
+struct Input(FileHandle);
+
+impl Read for Input {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let max = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+        let chunk = fs::read(self.0, max).map_err(|e| std::io::Error::other(e.detail))?;
+        buf[..chunk.len()].copy_from_slice(&chunk);
+        Ok(chunk.len())
+    }
+}
+
+fn fail(what: impl std::fmt::Display) -> Error {
+    Error::failed("plugin_failed", what)
+}
+
+fn check_cancelled() -> Result<(), Error> {
+    if task::cancelled() {
+        return Err(Error { kind: ErrorKind::Cancelled, ..fail("the task was cancelled") });
+    }
+    Ok(())
+}
+
+impl Guest for Plugin {
+    fn handles(file: TaskFile) -> Option<u8> {
+        (file.path.ends_with(".gz") && !file.path.ends_with(".tar.gz")).then_some(PRIORITY)
+    }
+
+    fn extract(job: ExtractJob) -> Result<Vec<TaskFile>, Error> {
+        let name = job.archive.path.rsplit('/').next().unwrap_or_default().trim_end_matches(".gz");
+        let path = format!("{}/{name}", job.into);
+        let out = fs::open(Folder::Task, &path, Mode::Write)?;
+        let mut input = GzDecoder::new(Input(job.archive.file));
+        let (mut buf, mut size) = (vec![0; CHUNK], 0);
+        loop {
+            check_cancelled()?;
+            let n = input.read(&mut buf).map_err(fail)?;
+            if n == 0 {
+                break;
+            }
+            size += n as u64;
+            if job.limit.is_some_and(|limit| size > limit) {
+                return Err(fail("the unpacked file is over the limit"));
+            }
+            fs::write(out, &buf[..n])?;
+            task::progress(size, None);
+        }
+        fs::close(out);
+        Ok(vec![TaskFile { file: out, path, size }])
+    }
+}
+
+export_extractor!(Plugin);
+{%- elsif kind == "compressor" -%}
+//! Packs a file or folder into a zip with 7z. `compress`: runs the program and returns the archive; `made`: the files
+//! it wrote, one or several volumes.
+
+use rmlx_plugin_api::compressor::{Guest, export_compressor};
+use rmlx_plugin_api::fs::{self, Folder, Mode};
+use rmlx_plugin_api::run::{self, Arg};
+use rmlx_plugin_api::types::{ArchiveFormat, CompressJob, Error, ProgressSpec, TaskFile};
+
+struct Plugin;
+
+fn made(output: &str) -> Result<Vec<TaskFile>, Error> {
+    let (folder, name) = output.rsplit_once('/').unwrap_or(("", output));
+    let mut files = Vec::new();
+    for entry in fs::list(Folder::Task, folder)?.into_iter().filter(|entry| entry.name.starts_with(name)) {
+        let path = if folder.is_empty() { entry.name } else { format!("{folder}/{}", entry.name) };
+        let file = fs::open(Folder::Task, &path, Mode::Read)?;
+        files.push(TaskFile { file, path, size: entry.size });
+    }
+    Ok(files)
+}
+
+impl Guest for Plugin {
+    fn formats() -> Vec<ArchiveFormat> {
+        vec![ArchiveFormat::Zip]
+    }
+
+    fn compress(job: CompressJob) -> Result<Vec<TaskFile>, Error> {
+        if job.password.is_some() {
+            return Err(Error::failed("plugin_failed", "this plugin can't set a password"));
+        }
+        let mut args = vec!["a".to_owned(), "-tzip".into(), "-bsp1".into()];
+        args.extend(job.volume_size.map(|size| format!("-v{size}b")));
+        args.extend(["--".to_owned(), job.output.clone(), job.source]);
+        let args: Vec<Arg> = args.into_iter().map(Arg::Text).collect();
+        let ran = run::spawn("7z", &args, &ProgressSpec::Percent, None)?;
+        if ran.code != 0 {
+            return Err(Error::failed("plugin_failed", format!("7z: {}", String::from_utf8_lossy(&ran.stderr))));
+        }
+        made(&job.output)
+    }
+}
+
+export_compressor!(Plugin);
+{%- elsif kind == "downloader" -%}
+//! Downloads one file from example.com. `accepts`: takes its links; `download`: saves the answer into the task folder;
+//! `file_name`: the last part of the link's path.
+
+use rmlx_plugin_api::downloader::{Guest, export_downloader};
+use rmlx_plugin_api::fs::{self, Folder, Mode};
+use rmlx_plugin_api::http::Request;
+use rmlx_plugin_api::task;
+use rmlx_plugin_api::types::{Error, Source, TaskFile};
+
+const PRIORITY: u8 = 10;
+
+struct Plugin;
+
+fn file_name(url: &str) -> Option<&str> {
+    let path = url.strip_prefix("https://example.com/")?.split(['?', '#']).next()?;
+    path.rsplit('/').next().filter(|name| !name.is_empty() && !name.starts_with('.'))
+}
+
+impl Guest for Plugin {
+    fn accepts(source: Source) -> Option<u8> {
+        matches!(source, Source::Url(url) if file_name(&url).is_some()).then_some(PRIORITY)
+    }
+
+    fn download(source: Source) -> Result<Vec<TaskFile>, Error> {
+        let Source::Url(url) = source else { return Err(Error::failed("plugin_failed", "not a link")) };
+        let name = file_name(&url).ok_or_else(|| Error::failed("plugin_failed", "the link has no file name"))?;
+        task::progress(0, None);
+        let file = fs::open(Folder::Task, name, Mode::Write)?;
+        let answer = Request::get(&url).save_to(file).send()?;
+        fs::close(file);
+        if answer.status != 200 {
+            return Err(Error::failed("plugin_failed", format!("the site answered {}", answer.status)));
+        }
+        task::progress(answer.received, Some(answer.received));
+        Ok(vec![TaskFile { file, path: name.into(), size: answer.received }])
+    }
+}
+
+export_downloader!(Plugin);
+{%- endif %}
+```
+
+`tests/plugin.rs`
+
+```rust
+{% if kind == "command" -%}
+//! Runs the built plugin on the mock host: a city, a button press, an unknown city and a missing key.
+
+#![cfg(test)]
+
+use std::path::Path;
+
+use rmlx_plugin_mock::http::Method;
+use rmlx_plugin_mock::manifest::Value;
+use rmlx_plugin_mock::types::{Action, ButtonPress, Invocation};
+use rmlx_plugin_mock::{Answer, Mock, build};
+
+const URL: &str = "https://api.example.com/v1/weather?city=New%20York";
+
+fn load() -> Mock {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wasm = build(&dir.join("Cargo.toml"), "{{crate_name}}").unwrap();
+    Mock::load(&wasm, &std::fs::read_to_string(dir.join("plugin.toml")).unwrap()).unwrap()
+}
+
+fn invocation(args: &str) -> Invocation {
+    Invocation { command: "{{crate_name}}".into(), args: args.into(), user: 1, attachment: None }
+}
+
+#[tokio::test]
+async fn shows_the_weather_and_asks_again() {
+    let mut mock = load();
+    mock.fakes.settings.insert("api_key".into(), Value::Text("KEY".into()));
+    mock.fakes.answer(URL, r#"{"name":"New York","temp":21.5}"#);
+
+    let reply = mock.invoke(&invocation("New York"), None).await.unwrap().unwrap();
+    assert_eq!(reply.text, "<b>New York</b>: 21.5 °C");
+    assert_eq!(reply.buttons[0][0].data, "{{crate_name}}:again:New York");
+    assert_eq!(mock.fakes.requests, [format!("METHOD::GET {URL}").to_uppercase()]);
+
+    let press = ButtonPress { data: "{{crate_name}}:again:New York".into(), user: 1 };
+    let response = mock.press(&press).await.unwrap().unwrap();
+    assert!(matches!(&response.actions[..], [Action::Edit(again)] if again.text == reply.text));
+
+    mock.check_command(&invocation("New York")).await.unwrap();
+}
+
+#[tokio::test]
+async fn says_what_is_wrong() {
+    let mut mock = load();
+    let reply = mock.invoke(&invocation("New York"), None).await.unwrap().unwrap();
+    assert!(reply.text.contains("api_key"), "{}", reply.text);
+
+    mock.fakes.settings.insert("api_key".into(), Value::Text("KEY".into()));
+    let missing = Answer { method: Method::Get, url: URL.into(), status: 404, headers: Vec::new(), body: Vec::new() };
+    mock.fakes.answers.push(missing);
+    let reply = mock.invoke(&invocation("New York"), None).await.unwrap().unwrap();
+    assert_eq!(reply.text, "No city called New York.");
+}
+{%- elsif kind == "resolver" -%}
+//! Runs the built plugin on the mock host: a good link, a link to nothing and links it doesn't take.
+
+#![cfg(test)]
+
+use std::path::Path;
+
+use rmlx_plugin_mock::http::Method;
+use rmlx_plugin_mock::types::{Resolved, Source};
+use rmlx_plugin_mock::{Answer, Mock, build};
+
+const API: &str = "https://api.example.com/files/abc123";
+
+fn load() -> Mock {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wasm = build(&dir.join("Cargo.toml"), "{{crate_name}}").unwrap();
+    Mock::load(&wasm, &std::fs::read_to_string(dir.join("plugin.toml")).unwrap()).unwrap()
+}
+
+fn link(url: &str) -> Source {
+    Source::Url(url.into())
+}
+
+#[tokio::test]
+async fn resolves_a_file() {
+    let mut mock = load();
+    mock.fakes.answer(API, r#"{"name":"a.zip","size":5,"url":"https://cdn.example.net/a.zip"}"#);
+    let source = link("https://example.com/file/abc123?from=chat");
+
+    let resolution = mock.resolve(&source).await.unwrap().unwrap();
+    let Resolved::Direct(files) = resolution.resolved else { panic!("not a direct link") };
+    assert_eq!(files[0].url, "https://cdn.example.net/a.zip");
+    assert_eq!((files[0].name.as_deref(), files[0].size), (Some("a.zip"), Some(5)));
+
+    mock.check_resolver(&source).await.unwrap();
+}
+
+#[tokio::test]
+async fn shows_that_a_file_is_gone() {
+    let mut mock = load();
+    let gone = Answer { method: Method::Get, url: API.into(), status: 404, headers: Vec::new(), body: Vec::new() };
+    mock.fakes.answers.push(gone);
+    let error = mock.resolve(&link("https://example.com/file/abc123")).await.unwrap().unwrap_err();
+    assert_eq!(error.detail, "ERROR: File not found");
+}
+
+#[tokio::test]
+async fn leaves_other_links() {
+    let mut mock = load();
+    assert_eq!(mock.accepts(&link("https://example.com/about")).await.unwrap(), None);
+    assert_eq!(mock.accepts(&Source::Magnet("magnet:?xt=urn:btih:a".into())).await.unwrap(), None);
+}
+{%- elsif kind == "uploader" -%}
+//! Runs the built plugin on the mock host: a folder of files, a refused file and a missing key.
+
+#![cfg(test)]
+
+use std::path::Path;
+
+use rmlx_plugin_mock::http::Method;
+use rmlx_plugin_mock::manifest::Value;
+use rmlx_plugin_mock::{Answer, Mock, build};
+
+fn load() -> Mock {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wasm = build(&dir.join("Cargo.toml"), "{{crate_name}}").unwrap();
+    let mut mock = Mock::load(&wasm, &std::fs::read_to_string(dir.join("plugin.toml")).unwrap()).unwrap();
+    mock.fakes.settings.insert("api_key".into(), Value::Text("SECRET".into()));
+    std::fs::create_dir(mock.fakes.task_folder.join("Name")).unwrap();
+    std::fs::write(mock.fakes.task_folder.join("Name/a b.txt"), "hello").unwrap();
+    std::fs::write(mock.fakes.task_folder.join("Name/c.txt"), "hi").unwrap();
+    mock
+}
+
+fn put(mock: &mut Mock, name: &str, status: u16, body: &str) {
+    let url = format!("https://upload.example.com/{name}");
+    mock.fakes.answers.push(Answer { method: Method::Put, url, status, headers: Vec::new(), body: body.into() });
+}
+
+#[tokio::test]
+async fn uploads_every_file() {
+    let mut mock = load();
+    put(&mut mock, "a%20b.txt", 201, r#"{"url":"https://example.com/f/1"}"#);
+    put(&mut mock, "c.txt", 201, r#"{"url":"https://example.com/f/2"}"#);
+    let files = ["Name/a b.txt", "Name/c.txt"];
+
+    let uploaded = mock.upload(&files, "Name", None).await.unwrap().unwrap();
+    let links: Vec<_> = uploaded.links.iter().map(|link| (link.name.as_str(), link.url.as_str())).collect();
+    assert_eq!(links, [("a b.txt", "https://example.com/f/1"), ("c.txt", "https://example.com/f/2")]);
+    assert_eq!(mock.fakes.progress, [(0, Some(7)), (5, Some(7)), (7, Some(7))]);
+
+    mock.check_uploader(&files, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_error_names_the_file_and_never_the_key() {
+    let mut mock = load();
+    put(&mut mock, "c.txt", 507, "full");
+    let error = mock.upload(&["Name/c.txt"], "Name", None).await.unwrap().unwrap_err();
+    assert_eq!(error.detail, "c.txt: the site answered 507");
+
+    mock.fakes.settings.clear();
+    let error = mock.upload(&["Name/c.txt"], "Name", None).await.unwrap().unwrap_err();
+    assert!(error.detail.contains("api_key"), "{}", error.detail);
+}
+{%- elsif kind == "search" -%}
+//! Runs the built plugin on the mock host: results, the limit and an error from the site.
+
+#![cfg(test)]
+
+use std::path::Path;
+
+use rmlx_plugin_mock::http::Method;
+use rmlx_plugin_mock::types::{Query, SearchKind};
+use rmlx_plugin_mock::{Answer, Mock, build};
+
+const URL: &str = "https://api.example.com/search?q=ubuntu%2024";
+
+fn load() -> Mock {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wasm = build(&dir.join("Cargo.toml"), "{{crate_name}}").unwrap();
+    Mock::load(&wasm, &std::fs::read_to_string(dir.join("plugin.toml")).unwrap()).unwrap()
+}
+
+fn query(limit: u32) -> Query {
+    Query { text: "ubuntu 24".into(), kind: SearchKind::Torrent, site: None, limit }
+}
+
+#[tokio::test]
+async fn finds_torrents_up_to_the_limit() {
+    let mut mock = load();
+    let results = r#"{"results":[
+        {"name":"One","magnet":"magnet:?xt=urn:btih:1","size":5,"seeders":9},
+        {"name":"No link"},
+        {"name":"Two","magnet":"magnet:?xt=urn:btih:2"}
+    ]}"#;
+    mock.fakes.answer(URL, results);
+
+    let hits = mock.search(&query(10)).await.unwrap().unwrap();
+    assert_eq!(hits.iter().map(|hit| hit.name.as_str()).collect::<Vec<_>>(), ["One", "Two"]);
+    assert_eq!((hits[0].size, hits[0].seeders), (Some(5), Some(9)));
+
+    mock.check_search(&query(1)).await.unwrap();
+}
+
+#[tokio::test]
+async fn reports_a_site_that_is_down() {
+    let mut mock = load();
+    let down = Answer { method: Method::Get, url: URL.into(), status: 503, headers: Vec::new(), body: Vec::new() };
+    mock.fakes.answers.push(down);
+    let error = mock.search(&query(10)).await.unwrap().unwrap_err();
+    assert_eq!(error.detail, "the site answered 503");
+}
+{%- elsif kind == "extractor" -%}
+//! Runs the built plugin on the mock host: a real archive, a damaged one and names it doesn't take.
+
+#![cfg(test)]
+
+use std::io::Write;
+use std::path::Path;
+
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use rmlx_plugin_mock::{Mock, build};
+
+fn load() -> Mock {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wasm = build(&dir.join("Cargo.toml"), "{{crate_name}}").unwrap();
+    let mock = Mock::load(&wasm, &std::fs::read_to_string(dir.join("plugin.toml")).unwrap()).unwrap();
+    std::fs::create_dir(mock.fakes.task_folder.join("extracted")).unwrap();
+    mock
+}
+
+#[tokio::test]
+async fn unpacks_a_file() {
+    let mut mock = load();
+    let mut packed = GzEncoder::new(Vec::new(), Compression::default());
+    packed.write_all(b"hello").unwrap();
+    std::fs::write(mock.fakes.task_folder.join("a.txt.gz"), packed.finish().unwrap()).unwrap();
+
+    let files = mock.extract("a.txt.gz", "extracted", None).await.unwrap().unwrap();
+    assert_eq!((files[0].path.as_str(), files[0].size), ("extracted/a.txt", 5));
+    assert_eq!(std::fs::read(mock.fakes.task_folder.join("extracted/a.txt")).unwrap(), b"hello");
+
+    mock.check_extractor("a.txt.gz", None).await.unwrap();
+}
+
+#[tokio::test]
+async fn refuses_a_damaged_archive() {
+    let mut mock = load();
+    std::fs::write(mock.fakes.task_folder.join("a.gz"), "not a gzip file").unwrap();
+    assert!(mock.extract("a.gz", "extracted", None).await.unwrap().is_err());
+}
+
+#[tokio::test]
+async fn takes_only_its_archives() {
+    let mut mock = load();
+    for (name, takes) in [("a.gz", true), ("a.tar.gz", false), ("a.zip", false)] {
+        std::fs::write(mock.fakes.task_folder.join(name), "").unwrap();
+        assert_eq!(mock.handles(name).await.unwrap().is_some(), takes, "{name}");
+    }
+}
+{%- elsif kind == "compressor" -%}
+//! Runs the built plugin on the mock host, where 7z is a recording: an archive, a failed run and the arguments used.
+
+#![cfg(test)]
+
+use std::path::Path;
+
+use rmlx_plugin_mock::types::ArchiveFormat;
+use rmlx_plugin_mock::{Mock, ToolRun, build};
+
+fn load() -> Mock {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wasm = build(&dir.join("Cargo.toml"), "{{crate_name}}").unwrap();
+    let mock = Mock::load(&wasm, &std::fs::read_to_string(dir.join("plugin.toml")).unwrap()).unwrap();
+    std::fs::write(mock.fakes.task_folder.join("a.txt"), "hello").unwrap();
+    mock
+}
+
+#[tokio::test]
+async fn packs_a_file() {
+    let mut mock = load();
+    mock.fakes.tool("7z", "");
+    std::fs::write(mock.fakes.task_folder.join("a.txt.zip"), "archive").unwrap();
+    std::fs::write(mock.fakes.task_folder.join("packed"), "archive").unwrap();
+
+    let files = mock.compress(&[], "a.txt", "a.txt.zip", ArchiveFormat::Zip, None).await.unwrap().unwrap();
+    assert_eq!((files[0].path.as_str(), files[0].size), ("a.txt.zip", 7));
+    let args = ["a", "-tzip", "-bsp1", "--", "a.txt.zip", "a.txt"].map(String::from).to_vec();
+    assert_eq!(mock.fakes.runs, [("7z".to_owned(), args)]);
+
+    mock.check_compressor(&[], "a.txt", ArchiveFormat::Zip).await.unwrap();
+}
+
+#[tokio::test]
+async fn reports_a_failed_run_and_refuses_a_password() {
+    let mut mock = load();
+    mock.fakes.tools.insert("7z".into(), ToolRun { code: 2, stdout: Vec::new(), stderr: b"disk full".to_vec() });
+    let failed = mock.compress(&[], "a.txt", "a.zip", ArchiveFormat::Zip, None).await.unwrap().unwrap_err();
+    assert_eq!(failed.detail, "7z: disk full");
+    assert!(mock.compress(&[], "a.txt", "a.zip", ArchiveFormat::Zip, Some("pw")).await.unwrap().is_err());
+}
+{%- elsif kind == "downloader" -%}
+//! Runs the built plugin on the mock host: a file, a missing file and sources it doesn't take.
+
+#![cfg(test)]
+
+use std::path::Path;
+
+use rmlx_plugin_mock::http::Method;
+use rmlx_plugin_mock::types::Source;
+use rmlx_plugin_mock::{Answer, Mock, build};
+
+const URL: &str = "https://example.com/files/a.bin?key=1";
+
+fn load() -> Mock {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let wasm = build(&dir.join("Cargo.toml"), "{{crate_name}}").unwrap();
+    Mock::load(&wasm, &std::fs::read_to_string(dir.join("plugin.toml")).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn saves_the_file() {
+    let mut mock = load();
+    mock.fakes.answer(URL, "hello");
+    let source = Source::Url(URL.into());
+
+    let files = mock.download(&source).await.unwrap().unwrap();
+    assert_eq!((files[0].path.as_str(), files[0].size), ("a.bin", 5));
+    assert_eq!(std::fs::read(mock.fakes.task_folder.join("a.bin")).unwrap(), b"hello");
+
+    mock.check_downloader(&source).await.unwrap();
+}
+
+#[tokio::test]
+async fn reports_a_missing_file_and_leaves_other_sources() {
+    let mut mock = load();
+    let gone = Answer { method: Method::Get, url: URL.into(), status: 404, headers: Vec::new(), body: Vec::new() };
+    mock.fakes.answers.push(gone);
+    let error = mock.download(&Source::Url(URL.into())).await.unwrap().unwrap_err();
+    assert_eq!(error.detail, "the site answered 404");
+    assert_eq!(mock.accepts(&Source::Url("https://example.com/".into())).await.unwrap(), None);
+    assert_eq!(mock.accepts(&Source::Magnet("magnet:?xt=urn:btih:a".into())).await.unwrap(), None);
+}
+{%- endif %}
+```
+
+Every source file starts with one short `//!` paragraph that says what is in it. The code has no other comments.
+{%- if kind == "command" %}
+
+Real plugins of this kind: [`imdb`](https://github.com/SilentDemonSD/rmlx-plugins/tree/main/plugins/imdb) (search, buttons, settings), [`mediainfo`](https://github.com/SilentDemonSD/rmlx-plugins/tree/main/plugins/mediainfo) (reads a replied file).
+{%- elsif kind == "resolver" %}
+
+Real plugins of this kind: [`debrid_link`](https://github.com/SilentDemonSD/rmlx-plugins/tree/main/plugins/debrid_link) (an API with a key), [`direct_links`](https://github.com/SilentDemonSD/rmlx-plugins/tree/main/plugins/direct_links) (many sites, HTML pages, cookies, folders).
+{%- elsif kind == "uploader" %}
+
+Real plugins of this kind: [`pixeldrain`](https://github.com/SilentDemonSD/rmlx-plugins/tree/main/plugins/pixeldrain) (`PUT`), [`gofile`](https://github.com/SilentDemonSD/rmlx-plugins/tree/main/plugins/gofile) (a form, nested folders), [`streamtape`](https://github.com/SilentDemonSD/rmlx-plugins/tree/main/plugins/streamtape) (its own secret settings).
+{%- endif %}
+
+## Release
+
+Only when you are asked to:
+
+1. Set the same new `version` in `plugin.toml` and `Cargo.toml`, and run `just check`.
+2. Make sure the project has a licence file and `README.md` says what the owner must set up.
+3. Commit everything with `Cargo.lock`, push to GitHub, and push the tag `v<version>`. The release workflow builds the files and publishes them. `just release` does the same by hand with the GitHub CLI.
+4. In the bot: `/plugins`, **Install**, **From GitHub**, then `owner/repo`. The owner approves the permissions and sends `/restart`.
+
+To try it without a release: run `just dist`, zip `plugin.toml` with `dist/{{crate_name}}.wasm`, and send the zip in `/plugins`, **Install**, **Upload a .zip**.

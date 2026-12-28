@@ -33,6 +33,8 @@ It asks for a name, a kind and a one-line description. The name must be 2 to 32 
 | `compressor` | Makes an archive format |
 | `downloader` | Downloads a source itself |
 
+Working with a coding agent? It reads [`AGENTS.md`](AGENTS.md) (Claude Code through `CLAUDE.md`), and every generated project has its own `AGENTS.md` with the whole plugin API. [`llms.txt`](llms.txt) lists the pages worth reading.
+
 ## Files
 
 | File | What it is |
@@ -90,7 +92,7 @@ For real plugins to learn from, see [rmlx-plugins](https://github.com/SilentDemo
 ## Status
 
 > [!IMPORTANT]
-> RMLX isn't released yet, and the crates a plugin builds on aren't public yet, so a generated project won't build yet. **Star** ⭐ [RMLX](https://github.com/SilentDemonSD/RMLX) to follow along.
+> RMLX isn't released yet and its plugin crates (`rmlx-plugin-api`, `rmlx-plugin-mock`) aren't public yet, so only the RMLX team can build a plugin today. **Star** ⭐ [RMLX](https://github.com/SilentDemonSD/RMLX) to follow along.
 
 ## License
 
