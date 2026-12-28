@@ -1,0 +1,35 @@
+name: template
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: template
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814
+        with:
+          tool: cargo-generate
+      - name: Generate, lint, build and test a plugin of every kind
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          set -eu
+          for kind in command resolver uploader search extractor compressor downloader; do
+            cargo generate --path template --name "t-$kind" -d "kind=$kind" -d "description=A test" --silent
+            (
+              cd "t-$kind"
+              cargo fmt --check
+              cargo clippy --all-targets -- -D warnings
+              cargo build --release --target wasm32-wasip2
+              cargo test
+            )
+          done

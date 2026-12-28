@@ -43,7 +43,9 @@ Don't copy or edit this repository. Generate a project, then follow the `AGENTS.
 | `README.md.liquid`, `AGENTS.md.liquid` | The generated project's `README.md` and `AGENTS.md`. They replace the files of this repository |
 | `README.md`, `AGENTS.md`, `llms.txt` | About this repository. Not in a generated project |
 | `CLAUDE.md` | One line that includes `AGENTS.md`. The same in a generated project |
-| `justfile`, `.github/workflows/` | Copied as they are, so they hold no template tags |
+| `justfile`, `.github/workflows/release.yml` | Copied as they are, so they hold no template tags |
+| `.github/workflows/ci.yml.liquid` | Becomes the `ci.yml` of a generated project |
+| `.github/workflows/template.yml` | Only for this repository: generates a plugin of every kind, then lints, builds and tests it |
 
 - Tags are Liquid: `{{crate_name}}`, `{% if kind == "resolver" %}`. A new file that isn't for generated projects goes into `ignore`.
 - A source file has one short `//!` paragraph at the top and no other comments.
