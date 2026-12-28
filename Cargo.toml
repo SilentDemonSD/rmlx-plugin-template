@@ -13,10 +13,10 @@ crate-type = ["cdylib"]
 
 # RMLX is private and its crates aren't on crates.io yet: pinned by git until it goes public.
 [dependencies]
-rmlx-plugin-api = { git = "https://github.com/SilentDemonSD/RMLX", rev = "8f4a0017e59012ac3dfb6b40ecdda0673cdad6da" }
+rmlx-plugin-api = { git = "https://github.com/SilentDemonSD/RMLX-dev", rev = "8f4a0017e59012ac3dfb6b40ecdda0673cdad6da" }
 
 [dev-dependencies]
-rmlx-plugin-mock = { git = "https://github.com/SilentDemonSD/RMLX", rev = "8f4a0017e59012ac3dfb6b40ecdda0673cdad6da" }
+rmlx-plugin-mock = { git = "https://github.com/SilentDemonSD/RMLX-dev", rev = "8f4a0017e59012ac3dfb6b40ecdda0673cdad6da" }
 tokio = { version = "1.54.1", features = ["rt", "macros"] }
 
 [lints.rust]
