@@ -1,17 +1,16 @@
 [package]
 name = "{{crate_name}}"
 version = "0.1.0"
+description = "{{description}}"
 edition = "2024"
 rust-version = "1.100"
 publish = false
 
-# Its own workspace, so a plugin made inside another cargo workspace still builds alone.
 [workspace]
 
 [lib]
 crate-type = ["cdylib"]
 
-# RMLX is private and its crates aren't on crates.io yet: pinned by git until it goes public.
 [dependencies]
 rmlx-plugin-api = { git = "https://github.com/SilentDemonSD/RMLX-dev", rev = "8f4a0017e59012ac3dfb6b40ecdda0673cdad6da" }
 

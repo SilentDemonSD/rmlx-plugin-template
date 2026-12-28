@@ -1,33 +1,42 @@
 # {{project-name}}
 
-{{description}}. An [RMLX](https://github.com/SilentDemonSD/RMLX) `{{kind}}` plugin: a WebAssembly component
-(`wasm32-wasip2`) that runs in the bot's plugin host and reaches only what `plugin.toml` asks for and the owner approved.
+{{description}}
 
-Made from the template with:
+An [RMLX](https://github.com/SilentDemonSD/RMLX) `{{kind}}` plugin. It is a WebAssembly component (`wasm32-wasip2`)
+that runs in the bot's sandbox. It reaches only what `plugin.toml` asks for and the bot's owner approved.
 
-```sh
-cargo generate SilentDemonSD/rmlx-plugin-template
-```
+## Install
+
+In the bot, open `/plugins`, choose **Install**, then **From GitHub**, and send `owner/repo` or
+`owner/repo@v<version>`. The plugin starts disabled. The owner approves its permissions, and it loads at the next
+`/restart`.
 
 ## Files
 
-- `plugin.toml`: name, kind, `api` (`0.3`, the major.minor of `rmlx-plugin-api`), the permissions it asks for (`net:<host-glob>`, `run:<tool>`, `fs:task`,
-  `fs:plugin-data`), its commands and settings.
-- `src/lib.rs`: the plugin, one world's `Guest` and its export macro from `rmlx-plugin-api`.
-- `tests/plugin.rs`: builds the plugin, loads it on `rmlx-plugin-mock` with recorded answers, and runs the checks the
-  bot's own adapters pass.
+| File | What it is |
+|:--|:--|
+| `plugin.toml` | The name, version, kind, permissions, commands and settings the bot reads |
+| `src/lib.rs` | The plugin's code |
+| `tests/plugin.rs` | Builds the plugin and runs it on a mock host, with no network |
+| `justfile` | The `check`, `dist` and `release` commands |
+| `.github/workflows/` | Checks every push, and publishes a release for every `v<version>` tag |
 
-## Building and releasing
+## Build
 
 ```sh
-just check     # fmt, clippy, the wasm build and the test
-just dist      # dist/: <name>.wasm, <name>.plugin.toml, SHA256SUMS
+just check     # format, lints, the wasm build and the test
+just dist      # dist/: <name>.wasm, <name>.plugin.toml and SHA256SUMS
 just release   # tags v<version> and publishes those files with gh
 ```
 
-Install it from the bot's `/plugins` → From GitHub with `owner/repo` or `owner/repo@v<version>`; a private repository
-needs `PLUGIN_GITHUB_TOKEN`. A new plugin starts disabled until the owner approves its permissions.
+## Before you publish
 
-The RMLX crates come from the private RMLX repository by git (`.cargo/config.toml` lets cargo use the local git
-credential) until they are on crates.io. The workflows run once the repository is public; until then releases are
-built by hand with `just release`.
+- In `plugin.toml`, list what the plugin may reach in `permissions`: `net:<host>`, `run:<tool>`, `fs:task` or
+  `fs:plugin-data`.
+{%- if kind == "resolver" %}
+- In `plugin.toml`, set `domains` to the link hosts it takes. Links to other hosts never reach it.
+{%- endif %}
+- Set the same `version` in `plugin.toml` and `Cargo.toml`.
+- Add a licence file. A plugin may carry any licence.
+
+Made from [rmlx-plugin-template](https://github.com/SilentDemonSD/rmlx-plugin-template).

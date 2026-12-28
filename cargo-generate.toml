@@ -1,7 +1,7 @@
 [template]
 cargo_generate_version = ">=0.21"
-# Copied as they are: they hold `{{ }}` of their own.
 exclude = [".github/workflows/*.yml", "justfile"]
+ignore = ["assets", "LICENSE-MIT", "LICENSE-APACHE"]
 
 [placeholders.kind]
 type = "string"
