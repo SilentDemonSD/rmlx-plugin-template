@@ -1,12 +1,11 @@
+# What the bot reads about the plugin: list what it may reach in `permissions`, such as "net:example.com" or "fs:task".
 name = "{{crate_name}}"
 version = "0.1.0"
 kind = "{{kind}}"
 api = "0.3"
 description = "{{description}}"
-# What the plugin may reach: net:<host-glob>, run:<tool>, fs:task, fs:plugin-data. The owner approves each.
 permissions = []
 {%- if kind == "resolver" %}
-# The link hosts it takes; others never reach it.
 domains = ["example.com"]
 {%- endif %}
 {%- if kind == "command" %}

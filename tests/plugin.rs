@@ -1,5 +1,4 @@
-//! Builds the plugin for `wasm32-wasip2`, loads it on the mock host and runs the checks the bot's own adapters pass.
-//! Record a site's answers with `mock.fakes.answer(url, body)` before a call.
+//! Builds the plugin and runs it on the mock host; record a site's answer with `mock.fakes.answer(url, body)` first.
 
 #![cfg(test)]
 

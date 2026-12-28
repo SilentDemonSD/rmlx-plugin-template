@@ -1,13 +1,13 @@
-//! {{description}}
-{%- if kind == "command" %}
+{%- if kind == "command" -%}
+//! An RMLX command plugin. `invoke`: answers the command, put your code here; `press`: answers a button; `reply`:
+//! builds the text and buttons. A button's data is `<plugin>:<action>[:<args>]`, at most 64 bytes, and the bot sends
+//! its press back here by that name.
 
 use rmlx_plugin_api::command::{Guest, export_command};
 use rmlx_plugin_api::markup::Text;
 use rmlx_plugin_api::types::{Action, Button, ButtonPress, Error, Invocation, Reply, Response};
 
 struct Plugin;
-
-/// Button data is `<plugin>:<action>[:<args>]`, at most 64 bytes; the bot routes a press back here by the name.
 fn reply(text: &str) -> Reply {
     let again = Button::data("Again", "{{crate_name}}:again");
     Reply { text: Text::default().bold("{{crate_name}}").push(": ").push(text).into(), buttons: vec![vec![again]], file: None, photo: None }
@@ -24,7 +24,9 @@ impl Guest for Plugin {
 }
 
 export_command!(Plugin);
-{%- elsif kind == "search" %}
+{%- elsif kind == "search" -%}
+//! An RMLX search plugin. `kinds`: what it can search for; `search`: put your code here, fill `hits` from the site's
+//! answer, at most `query.limit` of them.
 
 use rmlx_plugin_api::search::{Guest, export_search};
 use rmlx_plugin_api::types::{Error, Hit, Query, SearchKind};
@@ -35,8 +37,6 @@ impl Guest for Plugin {
     fn kinds() -> Vec<SearchKind> {
         vec![SearchKind::Torrent]
     }
-
-    /// At most `query.limit` hits.
     fn search(query: Query) -> Result<Vec<Hit>, Error> {
         let hits: Vec<Hit> = Vec::new();
         Ok(hits.into_iter().take(query.limit as usize).collect())
@@ -44,7 +44,20 @@ impl Guest for Plugin {
 }
 
 export_search!(Plugin);
-{%- else %}
+{%- else -%}
+//! An RMLX {{kind}} plugin.
+{%- if kind == "resolver" %} `accepts`: the priority it claims for a link, or none to decline; `resolve`: put your code
+//! here, turn the link into files to download; `release`: cleans up after a failed download, with the handle `resolve`
+//! gave;
+{%- elsif kind == "uploader" %} `upload`: put your code here, send each of the task's files and return their links;
+{%- elsif kind == "extractor" %} `handles`: the priority it claims for a file, or none to decline; `extract`: put your
+//! code here, unpack the archive and return its files;
+{%- elsif kind == "compressor" %} `formats`: the archive formats it makes; `compress`: put your code here, pack the
+//! task's files and return the archive;
+{%- elsif kind == "downloader" %} `accepts`: the priority it claims for a source, or none to decline; `download`: put
+//! your code here, save the files in the task folder and return them;
+{%- endif %}
+//! `check_cancelled`: stops a cancelled task, call it between long steps.
 
 use rmlx_plugin_api::task;
 {%- if kind == "resolver" %}
@@ -66,8 +79,6 @@ use rmlx_plugin_api::types::{Error, ErrorKind, Source, TaskFile};
 
 struct Plugin;
 
-/// A task-bound call stops with `cancelled` once the task is cancelled. Host calls that wait (`http`, `run`,
-/// `task::ask`) already do; check between steps that don't.
 fn check_cancelled() -> Result<(), Error> {
     if task::cancelled() {
         return Err(Error { kind: ErrorKind::Cancelled, key: "cancelled".into(), args: Vec::new(), detail: String::new() });
@@ -77,7 +88,6 @@ fn check_cancelled() -> Result<(), Error> {
 
 impl Guest for Plugin {
 {%- if kind == "resolver" %}
-    /// The priority it claims; none declines.
     fn accepts(source: Source) -> Option<u8> {
         matches!(source, Source::Url(_)).then_some(1)
     }
@@ -91,7 +101,6 @@ impl Guest for Plugin {
         Ok(Resolution { resolved: Resolved::Direct(vec![file]), release: None })
     }
 
-    /// Called with `resolution.release` when the download failed.
     fn release(_: String) {}
 {%- elsif kind == "uploader" %}
     fn upload(job: UploadJob) -> Result<Uploaded, Error> {
@@ -105,7 +114,6 @@ impl Guest for Plugin {
         Ok(Uploaded { links: Vec::new(), path: None })
     }
 {%- elsif kind == "extractor" %}
-    /// The priority it claims for `file`; none declines.
     fn handles(file: TaskFile) -> Option<u8> {
         file.path.ends_with(".example").then_some(1)
     }
@@ -129,7 +137,6 @@ impl Guest for Plugin {
         Ok(Vec::new())
     }
 {%- elsif kind == "downloader" %}
-    /// The priority it claims; none declines.
     fn accepts(source: Source) -> Option<u8> {
         matches!(source, Source::Url(_)).then_some(1)
     }
