@@ -2,7 +2,7 @@
 
 > A cargo-generate template for plugins of RMLX, a Telegram bot that mirrors and leeches files. A plugin is a sandboxed WebAssembly component written in Rust. It adds a command, a link resolver, an upload host, a search source, an archive format or a downloader. Coding agents: generate a project with one command, then follow the `AGENTS.md` inside it.
 
-RMLX isn't released yet and its plugin crates (`rmlx-plugin-api`, `rmlx-plugin-mock`) aren't public yet, so only the RMLX team can build a plugin today.
+You can build and test plugins today: [`rmlx-plugin-api`](https://crates.io/crates/rmlx-plugin-api) and [`rmlx-plugin-mock`](https://crates.io/crates/rmlx-plugin-mock) are on crates.io. The RMLX bot itself isn't released yet.
 
 ## Start here
 

@@ -4,7 +4,7 @@ This is an RMLX **{{kind}}** plugin, made from [rmlx-plugin-template](https://gi
 
 RMLX is a Telegram bot that mirrors and leeches files: it downloads a source into a task folder, processes the files and uploads them. A plugin adds one thing to it. It is a WebAssembly component (`wasm32-wasip2`) written in Rust. The bot runs it in a sandbox. The plugin has no access to Telegram, the bot's token, its database or other plugins. It acts only through the functions below, and only as far as `permissions` in `plugin.toml` allows and the bot's owner approved.
 
-> **Not yet:** RMLX isn't released yet and its plugin crates (`rmlx-plugin-api`, `rmlx-plugin-mock`) aren't public yet, so only the RMLX team can build a plugin today. If cargo can't fetch them, stop and say so: don't write your own.
+> **Good to know:** the plugin crates `rmlx-plugin-api` and `rmlx-plugin-mock` are on crates.io, so you can build and test a plugin today. The RMLX bot itself isn't released yet, so you can't run one in a bot yet. If cargo can't fetch the crates, stop and say so: don't write your own.
 
 ## Steps
 
@@ -199,7 +199,7 @@ export_search!(Plugin);
 
 - `kinds` is asked once, when the bot loads the plugin. `/search` uses `SearchKind::Torrent`.
 - `search` runs when a user picks this plugin in `/search`. `query.text` is what they typed. `query.site` is this plugin's name, or `None` for **All**. Encode the text before you put it in a URL.
-- Return at most `query.limit` hits, best first. The bot cuts the rest. The limit is the bot's `SEARCH_LIMIT` setting. **At its default of 0, the bot shows no hits from a plugin.** Tell the person who asked to set it, for example to 50.
+- Return at most `query.limit` hits, best first. The bot cuts the rest. The limit is the bot's `SEARCH_LIMIT` setting. At its default of 0 there is no limit and `query.limit` is a very large number, so don't reserve memory for it or send it to the site as it is.
 - `Hit::link` is a magnet, a `.torrent` link or a page.
 
 ```rust
