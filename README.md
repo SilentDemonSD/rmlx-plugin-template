@@ -92,7 +92,7 @@ For real plugins to learn from, see [rmlx-plugins](https://github.com/SilentDemo
 ## Status
 
 > [!IMPORTANT]
-> You can build and test plugins today: [`rmlx-plugin-api`](https://crates.io/crates/rmlx-plugin-api) and [`rmlx-plugin-mock`](https://crates.io/crates/rmlx-plugin-mock) are on crates.io. The RMLX bot itself isn't released yet. **Star** ⭐ [RMLX](https://github.com/SilentDemonSD/RMLX) to follow along.
+> You can build and test plugins today: [`rmlx-plugin-api`](https://crates.io/crates/rmlx-plugin-api) (the SDK) and [`rmlx-plugin-template`](https://crates.io/crates/rmlx-plugin-template) (the test kit) are on crates.io. The RMLX bot itself isn't released yet. **Star** ⭐ [RMLX](https://github.com/SilentDemonSD/RMLX) to follow along.
 
 ## License
 

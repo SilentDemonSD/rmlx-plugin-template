@@ -4,15 +4,15 @@
 
 use std::path::Path;
 
-use rmlx_plugin_mock::{Mock, build};
+use rmlx_plugin_template::{Mock, build};
 {%- if kind == "command" %}
-use rmlx_plugin_mock::types::Invocation;
+use rmlx_plugin_template::types::Invocation;
 {%- elsif kind == "search" %}
-use rmlx_plugin_mock::types::{Query, SearchKind};
+use rmlx_plugin_template::types::{Query, SearchKind};
 {%- elsif kind == "compressor" %}
-use rmlx_plugin_mock::types::ArchiveFormat;
+use rmlx_plugin_template::types::ArchiveFormat;
 {%- elsif kind == "resolver" or kind == "downloader" %}
-use rmlx_plugin_mock::types::Source;
+use rmlx_plugin_template::types::Source;
 {%- endif %}
 
 fn load() -> Mock {

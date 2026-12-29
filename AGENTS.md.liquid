@@ -4,7 +4,7 @@ This is an RMLX **{{kind}}** plugin, made from [rmlx-plugin-template](https://gi
 
 RMLX is a Telegram bot that mirrors and leeches files: it downloads a source into a task folder, processes the files and uploads them. A plugin adds one thing to it. It is a WebAssembly component (`wasm32-wasip2`) written in Rust. The bot runs it in a sandbox. The plugin has no access to Telegram, the bot's token, its database or other plugins. It acts only through the functions below, and only as far as `permissions` in `plugin.toml` allows and the bot's owner approved.
 
-> **Good to know:** the plugin crates `rmlx-plugin-api` and `rmlx-plugin-mock` are on crates.io, so you can build and test a plugin today. The RMLX bot itself isn't released yet, so you can't run one in a bot yet. If cargo can't fetch the crates, stop and say so: don't write your own.
+> **Good to know:** the plugin crates `rmlx-plugin-api` (the SDK) and `rmlx-plugin-template` (the test kit) are on crates.io, so you can build and test a plugin today. The RMLX bot itself isn't released yet, so you can't run one in a bot yet. If cargo can't fetch the crates, stop and say so: don't write your own.
 
 ## Steps
 
@@ -45,7 +45,7 @@ impl Guest for Plugin {
 export_command!(Plugin);
 ```
 
-- `invoke` runs when a user sends one of your `[[commands]]` or an alias. `invocation.command` is the word they used, without the `/`. `invocation.args` is the rest of the message, and it may be empty: answer with how to use the command.
+- `invoke` runs when a user sends one of your `[[commands]]` or an alias. `invocation.command` is the command's `name`, also when they used an alias. `invocation.args` is the rest of the message, and it may be empty: answer with how to use the command.
 - `press` runs when a user presses one of your callback buttons. `press.data` is that button's data. Only the user who sent the command can press. Return `Action::Edit(reply)` to change the message, `Action::Send(reply)` for a new one, `Action::Delete` to remove it, and `toast` for a small notice (`alert: true` makes it a window). Without callback buttons it is never called: return `Ok(Response { toast: None, alert: false, actions: Vec::new() })`.
 - **An `Err` shows the user only "The {{crate_name}} plugin couldn't answer."** The error's `detail` goes to the bot's log. When the user can do something about it (nothing found, a missing setting, a wrong argument), return `Ok(Reply)` with the message.
 
@@ -124,7 +124,7 @@ export_uploader!(Plugin);
 - Return at least one `Link`. If the site has folders, make one and return its link. Otherwise return one link per file.
 - **What the user sees on an error:** the error's `detail`. (The comments in the API crate say it goes only to the log. For uploaders, `/uphoster` shows it.) Write it for a person and keep secrets out of it.
 - **You need `fs:task`.** The bot can't hand you the files without it. The mock host doesn't check this.
-- **The bot can't pick a new uploader yet.** `/uphoster` knows a fixed list of hosts: `gofile`, `buzzheavier`, `pixeldrain`, `devuploads`, `vikingfile`. A plugin with another name installs and passes its tests, but nothing sends files to it until the bot adds it. Tell the person who asked.
+- **The bot can't pick a new uploader yet.** `/uphoster` knows a fixed list of hosts: `gofile`, `buzzheavier`, `pixeldrain`, `devuploads`, `vikingfile` and `streamtape`. A plugin with another name installs and passes its tests, but nothing sends files to it until the bot adds it. Tell the person who asked.
 
 ```rust
 pub struct UploadJob { pub files: Vec<TaskFile>, pub name: String, pub destination: Option<String> }
@@ -360,7 +360,7 @@ An unknown key is an error. So is a wrong value.
 | `requires` | Optional: programs that must be installed, such as `["ffprobe"]`. Each also needs `run:<tool>` |
 | `permissions` | A list of the permissions below |
 {%- if kind == "resolver" %}
-| `domains` | The hosts of the links you take: `["example.com", "*.example.com"]`. No scheme and no path. Empty means every link |
+| `domains` | The hosts of the links you take: `["example.com", "*.example.com"]`. No scheme and no path. `["*"]` means every link; without `domains` no link reaches the plugin |
 {%- endif %}
 
 | Permission | Allows |
@@ -417,7 +417,7 @@ let Some(config::Value::Text(key)) = config::get("api_key") else {
 };
 ```
 
-Send it in a header when the site allows it. The `detail` of a failed `http` call can hold the URL, so when the secret is in the URL, replace it before you return the error.
+Send it in a header when the site allows it. The `detail` of an `http` call to an invalid URL holds that URL, so when the secret is in the URL, replace it before you return the error.
 
 ## Limits
 
@@ -457,7 +457,7 @@ Send it in a header when the site allows it. The `detail` of a failed `http` cal
 {%- endif %}
 | A file in the data folder | `std::fs::write(mock.fakes.data_folder.join("cookies.txt"), "…").unwrap();` |
 
-Imports: `rmlx_plugin_mock::{Answer, Mock, ToolRun, build}`, `rmlx_plugin_mock::http::Method`, `rmlx_plugin_mock::manifest::Value`, `rmlx_plugin_mock::types::…`.
+Imports: `rmlx_plugin_template::{Answer, Mock, ToolRun, build}`, `rmlx_plugin_template::http::Method`, `rmlx_plugin_template::manifest::Value`, `rmlx_plugin_template::types::…`.
 
 - An answer is found by method and the **exact URL**, with the query in the same order. The first match wins, so the same URL always gives the same answer. For another one, call `mock.fakes.answers.clear()` first. The mock doesn't check the headers or body you send.
 - Recorded after the call: `requests`, `runs`, `logs`, `kv`{% if kind == "command" %}, `prompts`{% elsif kind != "search" %}, `progress`{% endif %}. A request is recorded in capitals, as `METHOD::GET HTTPS://EXAMPLE.COM/A?B=1`.
@@ -520,7 +520,7 @@ Imports: `rmlx_plugin_mock::{Answer, Mock, ToolRun, build}`, `rmlx_plugin_mock::
 - Never hard-code a key, token, cookie or password, and never put one in a log line, an error, a reply, a test or `README.md`. Use a setting with `secret = true`.
 - Never contact a real site from a test. Record the answers.
 - Never weaken a check to make it pass: don't remove lints, `check_{{kind}}` or tests.
-- Never edit the `rmlx-plugin-api` and `rmlx-plugin-mock` lines in `Cargo.toml`.
+- Never edit the `rmlx-plugin-api` and `rmlx-plugin-template` lines in `Cargo.toml`.
 - Never trust what a site sends: names, sizes and links can be wrong or hostile.
 - Never publish, tag or push unless you were asked to.
 
@@ -982,10 +982,10 @@ export_downloader!(Plugin);
 
 use std::path::Path;
 
-use rmlx_plugin_mock::http::Method;
-use rmlx_plugin_mock::manifest::Value;
-use rmlx_plugin_mock::types::{Action, ButtonPress, Invocation};
-use rmlx_plugin_mock::{Answer, Mock, build};
+use rmlx_plugin_template::http::Method;
+use rmlx_plugin_template::manifest::Value;
+use rmlx_plugin_template::types::{Action, ButtonPress, Invocation};
+use rmlx_plugin_template::{Answer, Mock, build};
 
 const URL: &str = "https://api.example.com/v1/weather?city=New%20York";
 
@@ -1036,9 +1036,9 @@ async fn says_what_is_wrong() {
 
 use std::path::Path;
 
-use rmlx_plugin_mock::http::Method;
-use rmlx_plugin_mock::types::{Resolved, Source};
-use rmlx_plugin_mock::{Answer, Mock, build};
+use rmlx_plugin_template::http::Method;
+use rmlx_plugin_template::types::{Resolved, Source};
+use rmlx_plugin_template::{Answer, Mock, build};
 
 const API: &str = "https://api.example.com/files/abc123";
 
@@ -1088,9 +1088,9 @@ async fn leaves_other_links() {
 
 use std::path::Path;
 
-use rmlx_plugin_mock::http::Method;
-use rmlx_plugin_mock::manifest::Value;
-use rmlx_plugin_mock::{Answer, Mock, build};
+use rmlx_plugin_template::http::Method;
+use rmlx_plugin_template::manifest::Value;
+use rmlx_plugin_template::{Answer, Mock, build};
 
 fn load() -> Mock {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1141,9 +1141,9 @@ async fn an_error_names_the_file_and_never_the_key() {
 
 use std::path::Path;
 
-use rmlx_plugin_mock::http::Method;
-use rmlx_plugin_mock::types::{Query, SearchKind};
-use rmlx_plugin_mock::{Answer, Mock, build};
+use rmlx_plugin_template::http::Method;
+use rmlx_plugin_template::types::{Query, SearchKind};
+use rmlx_plugin_template::{Answer, Mock, build};
 
 const URL: &str = "https://api.example.com/search?q=ubuntu%2024";
 
@@ -1192,7 +1192,7 @@ use std::path::Path;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use rmlx_plugin_mock::{Mock, build};
+use rmlx_plugin_template::{Mock, build};
 
 fn load() -> Mock {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1238,8 +1238,8 @@ async fn takes_only_its_archives() {
 
 use std::path::Path;
 
-use rmlx_plugin_mock::types::ArchiveFormat;
-use rmlx_plugin_mock::{Mock, ToolRun, build};
+use rmlx_plugin_template::types::ArchiveFormat;
+use rmlx_plugin_template::{Mock, ToolRun, build};
 
 fn load() -> Mock {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1279,9 +1279,9 @@ async fn reports_a_failed_run_and_refuses_a_password() {
 
 use std::path::Path;
 
-use rmlx_plugin_mock::http::Method;
-use rmlx_plugin_mock::types::Source;
-use rmlx_plugin_mock::{Answer, Mock, build};
+use rmlx_plugin_template::http::Method;
+use rmlx_plugin_template::types::Source;
+use rmlx_plugin_template::{Answer, Mock, build};
 
 const URL: &str = "https://example.com/files/a.bin?key=1";
 

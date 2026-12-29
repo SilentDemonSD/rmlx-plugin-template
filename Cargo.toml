@@ -12,10 +12,10 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rmlx-plugin-api = "0.3.1"
+rmlx-plugin-api = "0.3.2"
 
 [dev-dependencies]
-rmlx-plugin-mock = "0.3.1"
+rmlx-plugin-template = "0.3.2"
 tokio = { version = "1.54.1", features = ["rt", "macros"] }
 
 [lints.rust]

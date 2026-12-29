@@ -32,7 +32,7 @@ Don't copy or edit this repository. Generate a project, then follow the `AGENTS.
 
 3. Open `my_plugin/AGENTS.md` and go on from there.
 
-> **Good to know:** the plugin crates `rmlx-plugin-api` and `rmlx-plugin-mock` are on crates.io, so you can build and test a plugin today. The RMLX bot itself isn't released yet, so you can't run one in a bot yet. If cargo can't fetch the crates, stop and say so: don't write your own.
+> **Good to know:** the plugin crates `rmlx-plugin-api` (the SDK) and `rmlx-plugin-template` (the test kit) are on crates.io, so you can build and test a plugin today. The RMLX bot itself isn't released yet, so you can't run one in a bot yet. If cargo can't fetch the crates, stop and say so: don't write your own.
 
 ## You were asked to change the template
 
