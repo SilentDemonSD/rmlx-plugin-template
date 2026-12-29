@@ -124,7 +124,7 @@ export_uploader!(Plugin);
 - Return at least one `Link`. If the site has folders, make one and return its link. Otherwise return one link per file.
 - **What the user sees on an error:** the error's `detail`. (The comments in the API crate say it goes only to the log. For uploaders, `/uphoster` shows it.) Write it for a person and keep secrets out of it.
 - **You need `fs:task`.** The bot can't hand you the files without it. The mock host doesn't check this.
-- **The bot can't pick a new uploader yet.** `/uphoster` knows a fixed list of hosts: `gofile`, `buzzheavier`, `pixeldrain`, `devuploads`, `vikingfile` and `streamtape`. A plugin with another name installs and passes its tests, but nothing sends files to it until the bot adds it. Tell the person who asked.
+- The bot offers the plugin in `/uphoster` under its name. A user picks it in `/usetting`, **Uphoster Settings**, **Change Destination**, alone or with other hosts.
 
 ```rust
 pub struct UploadJob { pub files: Vec<TaskFile>, pub name: String, pub destination: Option<String> }
@@ -242,9 +242,9 @@ export_compressor!(Plugin);
 
 - `formats` is asked once, when the bot loads the plugin.
 - `compress` packs `job.source`, a file or a folder relative to the task folder, into the file `job.output`, and returns the files it made. The bot opens each one again by `path` and reads its size itself.
-- **`job.files` is empty in the bot.** Work from `job.source`. Walk a folder with `fs::list`.
+- `job.files` holds every file in `job.source`, open for reading. Pack either.
 - With `job.volume_size`, split the archive into parts of at most that many bytes, named `<output>.001`, `.002` and so on, and return them all. Return an error if you can't split or can't use `job.password`. Never make an archive without the password that was asked for.
-- **Today the bot asks only for `ArchiveFormat::Zip`,** and asks its built-in packers first. A plugin is asked when those fail. Tell the person who asked.
+- **The bot asks the plugin before its own packers, for the first format in `formats`.** With the plugin installed, `-z` makes that format. If the plugin fails, the bot makes a `.zip` itself. No file, or the source itself, counts as a failure.
 - **You need `fs:task`.** The mock host checks it only when you open a file.
 
 ```rust
@@ -270,7 +270,7 @@ impl Guest for Plugin {
 export_downloader!(Plugin);
 ```
 
-- **Check first that a downloader is what you need.** Today the bot always uses its own downloader for links, magnets, torrents and NZB files, so a plugin downloader isn't chosen for them. To support a website's links, make a `resolver` plugin instead: it returns the real file URL, and the bot downloads it. Tell the person who asked.
+- **Check first that a downloader is what you need.** For a website's links, make a `resolver` plugin instead: it returns the real file URL, and the bot downloads it faster than a plugin could. A downloader is asked before the bot's own downloaders and resolvers, for links, magnets, torrents and NZB files, unless the user named an engine. So accept only what the bot can't download itself.
 - `accepts` says whether you take this source: `Some(priority)`, or `None`. Look only at the source: don't call `http` here. It must answer within 5 seconds.
 - `download` saves the files in the task folder and returns them. `path` is relative to the task folder. The bot opens each one again by `path` and reads its size itself. It may take as long as the task lives.
 
@@ -384,7 +384,7 @@ Each `[[commands]]` table (at least one):
 | `aliases` | Optional: more words for it, with the same rule |
 | `access` | `"authorized"` (default), `"sudo"` or `"owner"` |
 | `description` | What it does, in one line |
-| `usage` | Such as `"/{{crate_name}} <text>"`. A second word means it needs input: without any, `pending` isn't sent. The bot doesn't show it and still calls `invoke`, so answer empty `args` with it yourself |
+| `usage` | Such as `"/{{crate_name}} <text>"`. A second word means it needs input: without any, `pending` isn't sent. `/help` shows what comes after the command. The bot still calls `invoke`, so answer empty `args` with it yourself |
 | `pending` | Optional: shown while it works, then replaced by the reply, such as `"Searching..."` |
 | `attachment` | Optional: `{ whole_up_to = 52428800, head = 5242880 }`, in bytes, with `1 <= head <= whole_up_to` |
 {%- endif %}
