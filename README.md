@@ -4,7 +4,7 @@
 
 ### Start your own RMLX plugin
 
-[![Status](https://img.shields.io/badge/Status-Coming_Soon-F4511E?style=for-the-badge&labelColor=140A06)](#status) [![Rust](https://img.shields.io/badge/Built_with-Rust-F4511E?style=for-the-badge&logo=rust&logoColor=white&labelColor=140A06)](https://www.rust-lang.org) [![WebAssembly](https://img.shields.io/badge/Runs_on-WebAssembly-F4511E?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=140A06)](https://webassembly.org) [![License](https://img.shields.io/badge/License-MIT_or_Apache--2.0-F4511E?style=for-the-badge&labelColor=140A06)](#license) [![Telegram](https://img.shields.io/badge/Telegram-Community-F4511E?style=for-the-badge&logo=telegram&logoColor=white&labelColor=140A06)](https://t.me/WZML_X)
+[![Release](https://img.shields.io/github/v/release/SilentDemonSD/RMLX?style=for-the-badge&label=RMLX&color=F4511E&labelColor=140A06)](https://github.com/SilentDemonSD/RMLX/releases/latest) [![Rust](https://img.shields.io/badge/Built_with-Rust-F4511E?style=for-the-badge&logo=rust&logoColor=white&labelColor=140A06)](https://www.rust-lang.org) [![WebAssembly](https://img.shields.io/badge/Runs_on-WebAssembly-F4511E?style=for-the-badge&logo=webassembly&logoColor=white&labelColor=140A06)](https://webassembly.org) [![License](https://img.shields.io/badge/License-MIT_or_Apache--2.0-F4511E?style=for-the-badge&labelColor=140A06)](#license) [![Telegram](https://img.shields.io/badge/Telegram-Community-F4511E?style=for-the-badge&logo=telegram&logoColor=white&labelColor=140A06)](https://t.me/WZML_X)
 
 </div>
 
@@ -88,11 +88,6 @@ mock.fakes.answer("https://example.com/", "hello");
 Anyone can then install it from `/plugins` → **Install** → **From GitHub** with `owner/repo`, or `owner/repo@v0.1.0` for one version. For a private repository, the bot needs a token in `PLUGIN_GITHUB_TOKEN`.
 
 For real plugins to learn from, see [rmlx-plugins](https://github.com/SilentDemonSD/rmlx-plugins).
-
-## Status
-
-> [!IMPORTANT]
-> You can build and test plugins today: [`rmlx-plugin-api`](https://crates.io/crates/rmlx-plugin-api) (the SDK) and [`rmlx-plugin-template`](https://crates.io/crates/rmlx-plugin-template) (the test kit) are on crates.io. The RMLX bot itself isn't released yet. **Star** ⭐ [RMLX](https://github.com/SilentDemonSD/RMLX) to follow along.
 
 ## License
 
